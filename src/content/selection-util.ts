@@ -1,3 +1,4 @@
+import { contactRanges } from "@shared/privacy";
 import { normalizeText } from "@shared/util";
 
 export interface SelectionInfo {
@@ -26,6 +27,9 @@ export function isEditableSelection(): boolean {
   });
 }
 
+const SIDE_CHARS = 260;
+// Look past a cutoff to recognize a full address before splitting on a dot.
+const LOOKAHEAD = SIDE_CHARS + 400;
 const STOP = "p,li,blockquote,td,th,figcaption,h1,h2,h3,h4,h5,h6,div,section,article,br,hr";
 const EXCLUDE = "[data-lens-ui],script,style,form,input,select,textarea,button,[hidden],[inert],[aria-hidden=true]," +
   "[contenteditable],[translate=no],.notranslate,template,noscript,pre,svg,canvas,iframe,details:not([open])";
@@ -49,22 +53,29 @@ function nearbyText(block: Element, node: Node, offset: number, left: boolean): 
   let text = "";
   let next: Node | null;
   if (node instanceof Text) {
-    text = left ? node.data.slice(Math.max(0, offset - 260), offset) : node.data.slice(offset, offset + 260);
+    text = left ? node.data.slice(Math.max(0, offset - LOOKAHEAD), offset) : node.data.slice(offset, offset + LOOKAHEAD);
     next = step(node);
   } else {
     next = node.childNodes[left ? offset - 1 : offset] ?? step(node);
   }
-  for (let i = 0; next && i < 80 && text.length < 260 && !/[.!?。！？\n]/.test(text); i++) {
+  for (let i = 0; next && i < 80 && text.length < LOOKAHEAD && !/[!?。！？\n]/.test(text); i++) {
     if (next instanceof Element && !hidden(next)) {
       if (next.matches(STOP)) break;
       const child = left ? next.lastChild : next.firstChild;
       if (child) { next = child; continue; }
     } else if (next instanceof Text) {
-      text = left ? next.data.slice(-260) + text : text + next.data.slice(0, 260);
+      text = left ? next.data.slice(-LOOKAHEAD) + text : text + next.data.slice(0, LOOKAHEAD);
     }
     next = step(next);
   }
-  return left ? text.slice(-260).split(/[.!?。！？\n]/).pop() ?? "" : text.slice(0, 260).split(/[.!?。！？\n]/)[0];
+  // A neighbouring address is not part of the selected text. Keep the
+  // useful words up to it, without treating "name@example" as a sentence.
+  const contacts = contactRanges(text);
+  if (contacts.length) {
+    text = left ? text.slice(contacts.at(-1)!.end) : text.slice(0, contacts[0].start);
+  }
+  return left ? text.slice(-SIDE_CHARS).split(/[.!?。！？\n]/).pop() ?? ""
+    : text.slice(0, SIDE_CHARS).split(/[.!?。！？\n]/)[0];
 }
 
 function context(range: Range, selected: string): string | undefined {

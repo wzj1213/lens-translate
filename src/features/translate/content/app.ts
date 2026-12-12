@@ -1,4 +1,5 @@
 import { SelectionBar, SELECTION_BAR_CSS } from "@content/selection-bar";
+import { contextPrefix } from "@shared/privacy";
 import { getPageSettings } from "@shared/pageClient";
 import { shouldSkipTranslation } from "@shared/langDetect";
 import type { ContentCommand, PageSettings, PageStatus, Segment } from "@shared/types";
@@ -348,8 +349,15 @@ export class TranslatorApp {
     this.sessionMode = mode;
     const settings = this.settings!;
     if (this.sampleUrl !== location.href) { this.sampleUrl = location.href; this.sample = ""; }
-    if (settings.consistentTerms && this.sample.length < 1600) {
-      this.sample = [this.sample, ...segments.map(segment => segment.text)].filter(Boolean).join("\n").slice(0, 5500);
+    if (settings.engine === "model" && settings.consistentTerms && this.sample.length < 1600) {
+      // Build a bounded excerpt without copying a full wave of long paragraphs.
+      for (const segment of segments) {
+        const room = 5500 - this.sample.length - (this.sample ? 1 : 0);
+        if (room <= 0) break;
+        const text = contextPrefix(segment.text, room);
+        if (text) this.sample += (this.sample ? "\n" : "") + text;
+        if (segment.text.length >= room) break;
+      }
     }
     const Session = settings.engine === "model" ? PageSession : NativePageSession;
     this.session = new Session(this.renderer, segments, {

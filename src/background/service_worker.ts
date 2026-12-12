@@ -1,7 +1,7 @@
 import { listModels } from "./models";
 import { bubblePosition, pageAction } from "./pageSettings";
 import { SETTINGS_KEY } from "@shared/constants";
-import { containsContact } from "@shared/privacy";
+import { containsContact, contextPrefix } from "@shared/privacy";
 import { translatePassage } from "@shared/passage";
 import { claimImage, forgetImage, openImage } from "./imageMenu";
 import { createCacheKey } from "@shared/cacheKey";
@@ -41,6 +41,11 @@ void chrome.storage.local.setAccessLevel({ accessLevel: "TRUSTED_CONTEXTS" });
 chrome.storage.onChanged.addListener((changes, area) => {
   if (area !== "local" || !changes[SETTINGS_KEY]) return;
   const settings = normalizeSettings(changes[SETTINGS_KEY].newValue);
+  const previous = normalizeSettings(changes[SETTINGS_KEY].oldValue);
+  if (previous.cacheEnabled && !settings.cacheEnabled) cache.invalidateWrites();
+  if (previous.apiKey !== settings.apiKey || !settings.consistentTerms || settings.maskSensitive !== previous.maskSensitive) {
+    clearDocumentGuides();
+  }
   cache.setMaxEntries(settings.cacheMaxEntries);
   cache.scheduleSweep(settings.cacheTtlDays * DAY_MS);
   void chrome.tabs.query({ url: ["http://*/*", "https://*/*"] }).then(tabs => {
@@ -235,12 +240,12 @@ async function runSelection(
     }
   };
   try {
-    const settings = await loadSettings();
     const epoch = cache.generation;
+    const settings = await loadSettings();
     const text = String(request.text ?? "").replace(/\r\n?/g, "\n").trim();
     if (request.targetLang) settings.targetLang = String(request.targetLang).slice(0, 80);
     if (!settings.includeContext) context = { title: "", host: "" };
-    else if (request.sentence) context = { ...context, sentence: normalizeText(String(request.sentence)).slice(0, 650) };
+    else if (request.sentence) context = { ...context, sentence: contextPrefix(normalizeText(String(request.sentence)), 650) };
     if (settings.engine !== "model" || !settings.endpoint || !settings.model) throw new Error(t("toastNeedConfig"));
     if (!text) throw new Error(t("toastNoText"));
 
@@ -251,6 +256,7 @@ async function runSelection(
       model: settings.model,
       targetLang: settings.targetLang,
       glossary: settings.glossary,
+      maskSensitive: settings.maskSensitive,
       context: JSON.stringify({ ...context, task: "text" }),
       multiline: true,
     };

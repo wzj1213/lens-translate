@@ -1,7 +1,7 @@
-import { containsContact } from "@shared/privacy";
+import { containsContact, contextPrefix } from "@shared/privacy";
 import { splitPassage } from "@shared/passage";
 import { packBatches } from "@shared/batch";
-import { cacheKeyFor } from "@shared/cacheKey";
+import { cacheKeyFor, sha256 } from "@shared/cacheKey";
 import { t } from "@shared/i18n";
 import { getRetryDelayMs, isRetryable, type ApiErrorLike } from "@shared/retry";
 import { loadSettings, publicSettings } from "@shared/settings";
@@ -95,15 +95,21 @@ export class TranslationSession {
     const settings = await loadSettings();
     if (!settings.includeContext) { this.context.title = ""; this.context.host = ""; }
     if (settings.engine === "model" && settings.endpoint && settings.consistentTerms && sample.length >= 1600 && !this.cancelled) {
-      const excerpt = sample.slice(0, 5500);
+      const excerpt = contextPrefix(sample, 5500);
       const identity = this.port.sender?.documentId || this.port.sender?.tab?.id;
-      const key = JSON.stringify([identity, this.context.title, settings.endpoint, settings.model, settings.protocol, settings.targetLang, settings.maskSensitive, excerpt]);
+      // The short-lived guide is shared across waves of this document.
+      // Keep no raw excerpt, page title or service URL in the lookup key.
+      const key = await sha256(JSON.stringify([identity, this.context.title, settings.endpoint, settings.model,
+        settings.protocol, settings.targetLang, settings.maskSensitive, excerpt]));
+      if (this.cancelled) return;
       const controller = new AbortController();
       this.controllers.add(controller);
       try {
         const guide = documentGuides.get(key) ?? await requestDocumentGuide(excerpt, settings, controller.signal);
         if (this.cancelled) return;
-        if (this.cacheEpoch === this.cache.generation && (!settings.maskSensitive || !containsContact(key))) {
+        if (this.cacheEpoch === this.cache.generation && (!settings.maskSensitive ||
+            !containsContact(guide.topic + "\n" + guide.glossary))) {
+          documentGuides.delete(key);
           if (documentGuides.size >= 16) documentGuides.delete(documentGuides.keys().next().value!);
           documentGuides.set(key, guide);
         }
@@ -207,6 +213,7 @@ export class TranslationSession {
       model: settings.model,
       targetLang: settings.targetLang,
       glossary: settings.glossary,
+      maskSensitive: settings.maskSensitive,
       context: JSON.stringify(this.context),
     };
 
@@ -567,7 +574,7 @@ export function pageContextOf(port: chrome.runtime.Port): PageContext {
   } catch {
     host = "";
   }
-  return { title: normalizeText(tab?.title ?? "").slice(0, 120), host };
+  return { title: contextPrefix(normalizeText(tab?.title ?? ""), 120), host };
 }
 
 function fanout(item: PendingItem, translated: string): TranslatedItem[] {

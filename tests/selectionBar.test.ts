@@ -151,3 +151,12 @@ it("does not use context inside a form, even in a nested non-editable paragraph"
   select("b");
   expect(getSelectionInfo()?.sentence).toBeUndefined();
 });
+
+it("does not capture the first half of an email as selection context", () => {
+  document.body.innerHTML = '<p>me@work.test wrote about the <b>bank</b> to jane@<i>example.org</i>.</p>';
+  select("b");
+  expect(getSelectionInfo()?.sentence).toBe("wrote about the bank to");
+  document.body.innerHTML = '<p><b>bank</b> ' + "a".repeat(248) + ' name@example.org</p>';
+  select("b");
+  expect(getSelectionInfo()?.sentence).toBe("bank " + "a".repeat(248));
+});

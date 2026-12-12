@@ -12,38 +12,27 @@ export interface CacheKeyInput {
   glossary?: string;
   context?: string;
   multiline?: boolean;
+  maskSensitive?: boolean;
 }
 
-/**
- * The glossary changes the translation, so it has to be part of the key —
- * otherwise editing a term keeps serving the pre-glossary translation forever.
- * Fingerprinted from the PARSED entries (comments/whitespace edits don't
- * invalidate), and only appended when there are entries, so users without a
- * glossary keep every cache entry they already have.
- */
-function glossaryPart(glossary: string | undefined): string {
-  const entries = parseGlossary(glossary);
-  if (!entries.length) return "";
-  return `\ng:${entries.map((e) => `${e.from}=>${e.to}`).join("|")}`;
+/** Hash the actual fields, with unambiguous boundaries even in multiline drafts. */
+export async function sha256(value: string): Promise<string> {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value));
+  return toHex(new Uint8Array(digest));
 }
 
-/**
- * Stable cache key: SHA-256 over the normalized endpoint, model, target language,
- * glossary and normalized text. Normalizing at both read and write means equivalent
- * endpoint forms (base vs full path) and whitespace variants collide intentionally.
- */
 export function cacheKeyFor(input: CacheKeyInput): (text: string) => Promise<string> {
-  const head = [
+  // Parse the glossary and encode the shared prefix just once per wave.
+  // Comments and whitespace have no effect on the model prompt.
+  const prefix = JSON.stringify([
     normalizeEndpoint(input.endpoint, input.protocol),
-    String(input.model || "").trim(),
-    String(input.targetLang || "").trim(),
-  ].join("\n") + "\n";
-  const tail = glossaryPart(input.glossary) + (input.context ? "\nc:" + input.context : "");
-  const encoder = new TextEncoder();
+    String(input.model || "").trim(), String(input.targetLang || "").trim(),
+    parseGlossary(input.glossary), input.context || "",
+    Boolean(input.multiline), input.maskSensitive !== false,
+  ]);
   return async text => {
-    const material = head + (input.multiline ? text.trim() : normalizeText(text)) + tail;
-    const digest = await crypto.subtle.digest("SHA-256", encoder.encode(material));
-    return CACHE_PREFIX + toHex(new Uint8Array(digest));
+    const source = input.multiline ? text.trim() : normalizeText(text);
+    return CACHE_PREFIX + await sha256(prefix + "\n" + source);
   };
 }
 

@@ -1,6 +1,6 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { DEFAULT_SETTINGS } from "@shared/constants";
-import { protectMessages } from "@shared/privacy";
+import { protectMessages, contextPrefix } from "@shared/privacy";
 import { requestTranslation, requestTranslationStream, requestDocumentGuide } from "@features/translate/background/translator";
 
 afterEach(() => vi.unstubAllGlobals());
@@ -64,4 +64,15 @@ it("round-trips identical contacts and preserves literal text that looks like so
   const input = pii.repeat(30) + "__LENS_00000000000000000000000000000000_0__";
   const protectedText = protectMessages([{ role: "user", content: input }], true);
   expect(protectedText.restore(protectedText.messages[0].content, input)).toBe(input);
+});
+
+it("avoids sending contact fragments at hard limits in page titles and long excerpts", () => {
+  for (const limit of [120, 5500]) {
+    const prefix = "x".repeat(limit - 7) + " ";
+    for (const contact of ["name@example.org", "+1 (415) 555-0100", "13800138000"]) {
+      expect(contextPrefix(prefix + contact + " and more", limit)).toBe(prefix);
+      expect(contextPrefix(prefix + contact, prefix.length + contact.length)).toBe(prefix + contact);
+    }
+    expect(contextPrefix(prefix + "👏".repeat(3), limit - 1)).toBe(prefix + "👏👏");
+  }
 });

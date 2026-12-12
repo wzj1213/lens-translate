@@ -76,3 +76,12 @@ it("reports failed clears, recovers the queue and still works without getKeys", 
   await cache.clear();
   expect(await cache.stats()).toEqual({ count: 0, bytes: 0 });
 });
+
+it("stops stale in-flight writes when disabled without deleting old translations", async () => {
+  const epoch = cache.generation;
+  await cache.setMany([row("a")], 1000);
+  cache.invalidateWrites();
+  await cache.setMany([row("b")], 1000, epoch);
+  await cache.setMany([row("c")], 1000, cache.generation);
+  expect([...(await cache.getMany(["a", "b", "c"].map(key), 1000)).keys()]).toEqual([key("a"), key("c")]);
+});

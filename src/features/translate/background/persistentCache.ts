@@ -153,8 +153,13 @@ export class PersistentCache {
     });
   }
 
-  clear(): Promise<void> {
+  /** Disabling the cache must also stop writes from requests already running. */
+  invalidateWrites(): void {
     this.epoch++;
+  }
+
+  clear(): Promise<void> {
+    this.invalidateWrites();
     if (this.sweepTimer) clearTimeout(this.sweepTimer);
     this.sweepTimer = null;
     return this.serial(async () => {

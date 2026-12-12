@@ -39,6 +39,9 @@ it("reuses the page guide, keeps manual terminology and falls back if the analys
     expect(prompt).toContain("night sky");
     expect(prompt).not.toContain("automatic");
   }
+  const withAddress = "someone@sample.org " + sample;
+  await run(withAddress); await run(withAddress);
+  expect(analyses).toBe(2);
   await run("Failure " + sample);
   expect(prompts.at(-1)).not.toContain("night sky");
   expect(prompts.at(-1)).toContain("Star => 用户译法");

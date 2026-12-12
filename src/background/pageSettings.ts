@@ -1,3 +1,4 @@
+import { sha256 } from "@shared/cacheKey";
 import { selectionModeFor } from "@shared/selectionRules";
 import { isAutoOnFor, setAutoForHost } from "@shared/siteRules";
 import { editSettings, loadSettings, publicSettings } from "@shared/settings";
@@ -9,10 +10,9 @@ export async function pageSettings(settings: Settings, url: string): Promise<Pag
   const { hostname } = new URL(url);
   // Compare the service and glossary across updates without exposing either.
   const identity = JSON.stringify([settings.endpoint, settings.protocol, settings.glossary, settings.maskSensitive, settings.includeContext]);
-  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(identity));
   return {
     ...publicSettings(settings),
-    serviceId: [...new Uint8Array(digest)].map(n => n.toString(16).padStart(2, "0")).join(""),
+    serviceId: await sha256(identity),
     engine: settings.engine,
     hoverKey: settings.hoverKey,
     writingLang: settings.writingLang,

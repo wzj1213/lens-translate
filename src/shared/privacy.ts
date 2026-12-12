@@ -15,6 +15,17 @@ export function contactRanges(text: string): { start: number; end: number }[] {
     .sort((a, b) => a.start - b.start);
 }
 
+/** Cut optional context before a contact instead of leaking a partial address. */
+export function contextPrefix(text: string, limit: number): string {
+  if (text.length <= limit) return text;
+  // The longest supported email is < 400 chars. Inspect only the boundary.
+  const start = Math.max(0, limit - 400);
+  const span = contactRanges(text.slice(start, limit + 400)).find(range =>
+    start + range.start < limit && start + range.end > limit);
+  const end = span ? start + span.start : limit;
+  return text.slice(0, end).replace(/[\ud800-\udbff]$/, "");
+}
+
 export function protectMessages(messages: ChatMessage[], enabled: boolean) {
   const tokens = new Map<string, string>();
   const originals = new Map<string, string>();

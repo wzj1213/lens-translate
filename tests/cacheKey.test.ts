@@ -61,3 +61,15 @@ describe("glossary in the cache key", () => {
     expect(a).toBe(b);
   });
 });
+
+it("isolates masking levels, delimiter-bearing terms and multiline inputs", async () => {
+  const keys = await Promise.all([
+    createCacheKey({ ...base, maskSensitive: false }, "bank"),
+    createCacheKey({ ...base, maskSensitive: true }, "bank"),
+    createCacheKey({ ...base, glossary: "a=b|c=>d" }, "bank"),
+    createCacheKey({ ...base, glossary: "a=b\nc=d" }, "bank"),
+    createCacheKey({ ...base, context: "river", multiline: true }, "bank"),
+    createCacheKey({ ...base, multiline: true }, "bank\nc:river"),
+  ]);
+  expect(new Set(keys).size).toBe(keys.length);
+});
