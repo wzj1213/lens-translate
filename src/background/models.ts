@@ -1,4 +1,5 @@
 import { normalizeEndpoint, validateEndpointUrl } from "@shared/endpoint";
+import { readLimitedText } from "@shared/responseText";
 import { t } from "@shared/i18n";
 import type { Settings } from "@shared/types";
 import { toApiError } from "@features/translate/background/apiError";
@@ -28,7 +29,7 @@ export async function listModels(settings: Connection): Promise<string[]> {
       cache: "no-store", referrerPolicy: "no-referrer",
     });
     if (!response.ok) throw await toApiError(response, url, settings.apiKey);
-    const data = await response.json() as { data?: unknown; models?: unknown };
+    const data = JSON.parse(await readLimitedText(response, 4 * 1024 * 1024)) as { data?: unknown; models?: unknown };
     const rows: unknown[] = Array.isArray(data?.data) ? data.data : Array.isArray(data?.models) ? data.models : [];
     const models = new Set<string>();
     for (const row of rows) {
@@ -41,7 +42,7 @@ export async function listModels(settings: Connection): Promise<string[]> {
     if (!models.size) throw new Error(t("modelsEmpty"));
     return [...models].sort((a, b) => a.localeCompare(b));
   } catch (error) {
-    if (controller.signal.aborted || error instanceof TypeError || error instanceof SyntaxError) {
+    if (controller.signal.aborted || error instanceof TypeError || error instanceof SyntaxError || error instanceof RangeError) {
       throw new Error(t("modelsFailed"));
     }
     throw error;

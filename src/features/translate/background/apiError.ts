@@ -1,3 +1,4 @@
+import { readLimitedText } from "@shared/responseText";
 import { sensitiveParameter } from "@shared/endpoint";
 import { t } from "@shared/i18n";
 import { toUserMessage, trimErrorText } from "@shared/util";
@@ -68,28 +69,8 @@ export function sanitizeSecrets(text: string, apiKey?: string, endpoint?: string
   return out;
 }
 
-async function readErrorBody(response: Response): Promise<string> {
-  if (!response.body) return "";
-  const reader = response.body.getReader();
-  const decoder = new TextDecoder();
-  let size = 0;
-  let text = "";
-  try {
-    for (;;) {
-      const { value, done } = await reader.read();
-      if (done) return text + decoder.decode();
-      size += value.byteLength;
-      if (size > 32 * 1024) {
-        void reader.cancel().catch(() => {});
-        return "";
-      }
-      text += decoder.decode(value, { stream: true });
-    }
-  } finally { reader.releaseLock(); }
-}
-
 export async function readApiError(response: Response): Promise<ParsedApiError> {
-  const text = await readErrorBody(response).catch(() => "");
+  const text = await readLimitedText(response, 32 * 1024).catch(() => "");
   if (!text || /^\s*</.test(text)) return { message: "", type: "", raw: "" };
   try {
     const parsed = JSON.parse(text);

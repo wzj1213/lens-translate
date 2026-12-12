@@ -39,3 +39,23 @@ it("preserves Anthropic authentication and redacts the secret on errors", async 
   await expect(listModels({ ...base, protocol: "anthropic", apiKey: "secret-fixture" })).rejects.toThrow("HTTP 401 — [redacted]");
   expect(fetch.mock.calls[0][1].headers["x-api-key"]).toBe("secret-fixture");
 });
+
+it("cancels an oversized catalog even without a length header", async () => {
+  const cancel = vi.fn();
+  vi.stubGlobal("fetch", async () => new Response(new ReadableStream({
+    pull(controller) { controller.enqueue(new Uint8Array(1024 * 1024)); }, cancel,
+  })));
+  await expect(listModels(base)).rejects.toThrow("modelsFailed");
+  expect(cancel).toHaveBeenCalledOnce();
+});
+
+it("decodes model names across split UTF-8 code points", async () => {
+  const data = new TextEncoder().encode(JSON.stringify({ models: [{ name: "本地模型" }] }));
+  vi.stubGlobal("fetch", async () => new Response(new ReadableStream({
+    start(controller) {
+      for (let i = 0; i < data.length; i++) controller.enqueue(data.subarray(i, i + 1));
+      controller.close();
+    },
+  })));
+  await expect(listModels(base)).resolves.toEqual(["本地模型"]);
+});
