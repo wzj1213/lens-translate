@@ -121,6 +121,7 @@ export interface PageContext {
 export interface Segment {
   id: string;
   text: string;
+  sourceHint?: string;
 }
 
 export interface TranslatedItem {

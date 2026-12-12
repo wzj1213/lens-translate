@@ -41,12 +41,14 @@ export class NativePageSession {
     try {
       for (let i = 0; this.active && i < this.queue.length; i++) {
         const item = this.queue[i];
-        let translation = this.results.get(item.text);
+        const hint = item.sourceHint || document.documentElement.lang;
+        const key = hint + "\n" + item.text;
+        let translation = this.results.get(key);
         try {
           if (translation == null) {
             translation = await nativeTranslate(item.text, this.options.targetLang,
-              document.documentElement.lang, this.controller.signal, this.unavailable);
-            this.results.set(item.text, translation);
+              hint, this.controller.signal, this.unavailable);
+            this.results.set(key, translation);
           }
         } catch (error) {
           if (!this.active) return;

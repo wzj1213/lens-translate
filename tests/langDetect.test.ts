@@ -39,3 +39,26 @@ describe("shouldSkipTranslation", () => {
     expect(shouldSkipTranslation("Bonjour ceci provient du journal matinal", "English")).toBe(false);
   });
 });
+
+it("distinguishes Chinese variants and respects Japanese Han-only fragments", () => {
+  expect(shouldSkipTranslation("这是一段简体中文", "繁體中文")).toBe(false);
+  expect(shouldSkipTranslation("這是一段繁體中文", "简体中文")).toBe(false);
+  expect(shouldSkipTranslation("這是一段繁體中文", "zh-TW")).toBe(true);
+  expect(shouldSkipTranslation("画面設定", "简体中文", "ja-JP")).toBe(false);
+  expect(shouldSkipTranslation("画面設定", "日本語", "ja")).toBe(true);
+  expect(shouldSkipTranslation("Зміна мови", "Русский", "uk")).toBe(false);
+});
+
+it("does not confuse fragments of unrelated language names with ISO codes", () => {
+  expect(targetLangToCode("Punjabi")).toBe("unknown");
+  expect(targetLangToCode("Javanese")).toBe("unknown");
+  expect(targetLangToCode("zh-Hant-HK")).toBe("zh");
+  expect(targetLangToCode("हिन्दी")).toBe("hi");
+  expect(targetLangToCode("en_US")).toBe("en");
+});
+
+it("does not skip English at the end of a long Chinese paragraph", () => {
+  const text = "这里有一些介绍。".repeat(125) + "This guide only covers the first step.";
+  expect(shouldSkipTranslation(text, "简体中文")).toBe(false);
+  expect(shouldSkipTranslation("关于 Chrome 和 GitHub 的设置", "简体中文")).toBe(true);
+});

@@ -156,6 +156,16 @@ export const TARGET_LANGUAGES: readonly string[] = [
   "Português",
   "Italiano",
   "العربية",
+  "हिन्दी",
+  "ไทย",
+  "Tiếng Việt",
+  "Bahasa Indonesia",
+  "Türkçe",
+  "Nederlands",
+  "Polski",
+  "Українська",
+  "עברית",
+  "Ελληνικά",
 ];
 
 export const VALID_PREFETCH_SCREENS: readonly number[] = [0.5, 1, 1.5, 2];
@@ -163,7 +173,7 @@ export const VALID_PREFETCH_SCREENS: readonly number[] = [0.5, 1, 1.5, 2];
 /**
  * BCP-47 tag for each offered target language. Used for the `lang` attribute on
  * injected translations (font selection / hyphenation) and for picking a
- * speech-synthesis voice. Free-text target languages simply get no tag.
+ * speech synthesis. Custom targets may be valid language tags too.
  */
 const LANG_TAGS: Record<string, string> = {
   简体中文: "zh-Hans",
@@ -178,8 +188,23 @@ const LANG_TAGS: Record<string, string> = {
   Português: "pt",
   Italiano: "it",
   العربية: "ar",
+  हिन्दी: "hi",
+  ไทย: "th",
+  "Tiếng Việt": "vi",
+  "Bahasa Indonesia": "id",
+  Türkçe: "tr",
+  Nederlands: "nl",
+  Polski: "pl",
+  Українська: "uk",
+  עברית: "he",
+  Ελληνικά: "el",
 };
 
 export function bcp47For(targetLang: string): string | null {
-  return LANG_TAGS[targetLang?.trim()] ?? null;
+  const name = targetLang?.trim();
+  if (!name) return null;
+  if (Object.hasOwn(LANG_TAGS, name)) return LANG_TAGS[name];
+  const code = name.replaceAll("_", "-");
+  if (!/^[a-z]{2,3}(?:-[a-z0-9]{2,8})*$/i.test(code)) return null;
+  try { return Intl.getCanonicalLocales(code)[0] ?? null; } catch { return null; }
 }

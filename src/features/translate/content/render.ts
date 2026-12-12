@@ -125,7 +125,10 @@ export class Renderer {
   unresolvedSegments(): Segment[] {
     const out: Segment[] = [];
     for (const record of this.records.values()) {
-      if (record.state === "pending" && this.current(record)) out.push({ id: record.id, text: record.unit.text });
+      if (record.state === "pending" && this.current(record)) {
+        const sourceHint = record.unit.block.closest("[lang]")?.getAttribute("lang");
+        out.push({ id: record.id, text: record.unit.text, ...(sourceHint ? { sourceHint } : {}) });
+      }
     }
     return out;
   }

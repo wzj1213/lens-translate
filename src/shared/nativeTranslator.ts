@@ -1,6 +1,6 @@
 import { translatePassage } from "./passage";
 import { bcp47For } from "./constants";
-import { detectBaseLang } from "./langDetect";
+import { detectBaseLang, hanLanguage } from "./langDetect";
 import { t } from "./i18n";
 
 interface LanguagePair { sourceLanguage: string; targetLanguage: string }
@@ -39,7 +39,7 @@ export function languageTag(value: string): string {
 export async function sourceLanguage(text: string, hint = ""): Promise<string> {
   const script = detectBaseLang(text);
   const page = languageTag(hint);
-  if (script === "zh") return page === "zh-Hant" || page === "ja" ? page : "zh";
+  if (script === "zh") return hanLanguage(text, page);
   if (script === "ja" || script === "ko") return script;
   try {
     const detected = await chrome.i18n.detectLanguage(text);

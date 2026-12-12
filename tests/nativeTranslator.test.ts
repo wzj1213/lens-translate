@@ -1,5 +1,6 @@
 import { afterEach, expect, it, vi } from "vitest";
-import { nativeTranslate, sourceLanguage } from "@shared/nativeTranslator";
+import { TARGET_LANGUAGES, bcp47For } from "@shared/constants";
+import { languageTag, nativeTranslate, sourceLanguage } from "@shared/nativeTranslator";
 import { NativePageSession } from "@features/translate/content/nativeSession";
 import { Renderer } from "@features/translate/content/render";
 
@@ -70,4 +71,16 @@ it("continues after unsupported languages without retrying the same pair on ever
   expect(translate).toHaveBeenCalledTimes(1);
   expect(fail).toHaveBeenCalledTimes(2);
   expect(paint).toHaveBeenCalledTimes(2);
+});
+
+it("provides canonical language tags for presets and valid custom codes", () => {
+  for (const target of TARGET_LANGUAGES) expect(languageTag(target)).toBeTruthy();
+  expect(bcp47For("pt_br")).toBe("pt-BR");
+  expect(bcp47For("a freeform name")).toBeNull();
+  expect(bcp47For("constructor")).toBeNull();
+});
+
+it("uses evidence in the text for a Chinese variant even when the page has no language tag", async () => {
+  expect(await sourceLanguage("這是繁體中文")).toBe("zh-Hant");
+  expect(await sourceLanguage("这是简体中文", "zh-Hant")).toBe("zh");
 });
