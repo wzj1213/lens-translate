@@ -1,126 +1,156 @@
-# Lens Translate · 双语翻译
+# Lens 双语翻译
 
-[English quick start](README.en.md)
+[下载安装包 v1.2.0（ZIP，约 10 MB）](https://raw.githubusercontent.com/wzj1213/lens-translate/main/downloads/lens-translate-1.2.0.zip) · [English guide](README.en.md) · [构建与测试](https://github.com/wzj1213/lens-translate/actions/workflows/check.yml)
 
-在 Chrome 里读外语网页时，Lens 可以把译文放在每段原文下方。只想看懂一句话，就选中它单独翻译。可以直接使用 Chrome 内置翻译，也可以接入自己的模型。Lens 还能翻译输入框草稿、YouTube 字幕、有文字层的 PDF 和截图。
+在 Chrome 里读外语文章，原文和译文逐段对照。选中一句话、轻按 Alt 翻译一段，或让 Lens 随着滚动翻译整个网站。也能翻译输入框草稿、YouTube 字幕、PDF、扫描页和截图。
 
-## 安装到 Chrome
+![示例文章，英文正文下方是绿色译文，右下角是可拖动的翻译按钮](docs/images/bilingual-reading.png)
 
-1. **下载安装包并解压**。这个 ZIP 已经构建好，可以直接安装。将它解压到一个准备长期保留的文件夹，打开后应能看到 `manifest.json`。[下载 Lens Translate 1.1.0（ZIP）](downloads/lens-translate-1.1.0.zip?raw=true)
-2. **加载扩展**。使用 Chrome 114 或更高版本，在地址栏输入 `chrome://extensions`，打开右上角「开发者模式」，点「加载已解压的扩展程序」，选中刚才含有 `manifest.json` 的文件夹。列表中应出现「Lens 双语翻译」。
-3. **打开设置**。点 Chrome 工具栏的拼图图标，找到 Lens 并固定。点 Lens 图标，再点弹窗右上角的齿轮 ⚙。
+## 安装和升级
 
-   <img src="docs/images/open-settings.png" width="320" alt="Lens 弹窗顶部，设置齿轮在标题右侧、翻译当前页面按钮上方">
+1. **下载并解压**上方安装包。解压到准备长期保留的文件夹，打开后要能直接看到 `manifest.json`。直接安装无需 Node.js。
+2. 在桌面 Chrome 114 或更高版本打开 `chrome://extensions`，打开右上角的「开发者模式」，点「加载已解压的扩展程序」，选中这层文件夹。
+3. 点工具栏的拼图图标，固定「Lens 双语翻译」。刷新安装前已经打开的网页。
 
-## 第一次配置
+**从旧版升级**时，建议先在「设置 → 备份」导出配置。把旧扩展目录移到别处留作备份，将新版完整解压到原路径，确保目录没有多套一层。在扩展管理页点 Lens 卡片上的重新加载，再刷新网页。保留原安装记录，避免丢失设置。
 
-### 先试用 Chrome 内置翻译
+<details>
+<summary>核对 v1.2.0 安装包的 SHA-256</summary>
 
-首次安装可以直接试用。用桌面 Chrome 138 或更高版本打开一篇 HTTPS 英文文章，在 Lens 弹窗点「翻译当前页面」。首次使用某个语言对时，网页会出现「下载语言包」按钮。下载完成后，译文在本机生成。默认阅读目标是简体中文，可在「设置 → 翻译」更改。设备、浏览器策略和语言对都会影响可用性。[Chrome 内置翻译说明](https://developer.chrome.com/docs/ai/translator-api)
+`184f31f0c3f07b2f4ab4681d5c921e2a6314e46bec8b374632cf97a93bd64a93`
 
-要查看词语在原句中的解释、让长网页共用术语，或使用 Chrome 暂不支持的语言对，可以配置下面任一模型。已经配置模型的用户可到「设置 → 接入」把「当前使用」改为「Chrome 内置翻译」并保存。
+macOS 使用 `shasum -a 256 lens-translate-1.2.0.zip`，Linux 使用 `sha256sum lens-translate-1.2.0.zip`，Windows PowerShell 使用 `Get-FileHash .\lens-translate-1.2.0.zip -Algorithm SHA256`。如果校验值不同，请重新下载。
 
-### 使用 DeepSeek
+</details>
 
-1. 登录 DeepSeek 开放平台，在 API keys 页面创建密钥并复制。云端调用使用该 API 账户的额度。[创建 API Key](https://platform.deepseek.com/api_keys) · [DeepSeek 接入说明](https://api-docs.deepseek.com/zh-cn/)
-2. 在 Lens 设置左侧选「接入」，把「服务预设」切到 **DeepSeek**。检查下表，通常只需自己填入密钥。
+## 第一次翻译
 
-   | 设置项 | 填写内容 |
-   | --- | --- |
-   | 服务预设 | `DeepSeek` |
-   | 接口协议 | `OpenAI 兼容`，由预设填入 |
-   | Endpoint（请求地址） | `https://api.deepseek.com/chat/completions`，由预设填入 |
-   | API Key | 粘贴刚创建的密钥 |
-   | Model（模型 ID） | `deepseek-flash`，由预设填入 |
+桌面 Chrome 138 或更高版本可以先试**内置翻译**，无需 API Key。打开一篇 [英文文章](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Guide/Introduction)，点 Lens 图标。确认「阅读目标语言」为简体中文，点「翻译当前页面」。如果网页提示「下载语言包」，点它并等待下载完成。看到每段下方出现译文就成功了。点「显示原文」可以还原。
 
-   ![Lens 接入设置，选择 DeepSeek 后已填入协议、请求地址和模型，API Key 栏留待填写](docs/images/provider-setup.png)
+<img src="docs/images/open-settings.png" width="358" alt="Lens 弹窗。顶部可选阅读目标语言，右上角齿轮进入设置，绿色主按钮翻译当前页面">
 
-3. 默认目标语言为「简体中文」，显示模式为「双语对照」。要换语言，可在左侧「翻译」中修改「目标语言」。
-4. 点右上角 **「测试连接」**。看到「连接正常」和一段测试译文后，再点 **「保存配置」**。出现「配置已保存」就可以关掉设置页。
+内置翻译需要安全网页和受支持的语言对，设备或浏览器策略也会影响可用性。点弹窗右上角齿轮，在「接入」点「测试连接」可以检查当前语言对。[Chrome 内置翻译说明](https://developer.chrome.com/docs/ai/translator-api)
 
-已有其他服务商的 API Key 时，可在「服务预设」中选对应服务商，填入它的密钥和账号可用的模型 ID。自建服务选 `Custom`，按服务端提供的接口选择「OpenAI 兼容」（Chat Completions）或「Anthropic（Claude）」（Messages）。
+## 接入自己的模型
 
-### 使用本机 Ollama
+想结合原句查词、为长文统一术语，或内置翻译不可用时，可以接入本机或云端模型。**先点齿轮 → 接入 → 当前使用 → 配置的模型**，下方才会显示服务预设和密钥等字段。
 
-1. 在运行 Chrome 的同一台电脑上安装并启动 Ollama。打开终端下载一个模型，再用 `ollama ls` 查看已安装模型的名称。下例下载的模型约 4.7 GB。[安装 Ollama](https://ollama.com/download) · [示例模型](https://ollama.com/library/qwen2.5:7b)
+| 服务预设 | 需要先准备什么 | 默认 Endpoint | Model |
+| --- | --- | --- | --- |
+| [DeepSeek](https://api-docs.deepseek.com/zh-cn/) | [创建 API Key](https://platform.deepseek.com/api_keys) 并确认账户有额度 | `https://api.deepseek.com/chat/completions` | 预填 `deepseek-flash`，也可选账户可用的模型 |
+| [Ollama](https://docs.ollama.com/api/openai-compatibility) | [安装并启动 Ollama](https://ollama.com/download)，下载模型 | `http://localhost:11434/v1` | 选本机已安装的完整名称 |
+| [LM Studio](https://lmstudio.ai/docs/developer/openai-compat) | 加载模型并启动本机服务 | `http://localhost:1234/v1` | 选服务实际提供的模型 ID |
 
-   ```sh
-   ollama pull qwen2.5:7b
-   ollama ls
-   ```
+1. 选择服务预设，核对接口和端口。在 API Key 栏填写密钥。本机服务未启用鉴权时留空。云端测试和翻译会使用服务商账户额度。
+2. 点「读取模型列表」并选择模型，或直接输入完整模型 ID。只在点这个按钮时查询服务端列表。列表读取失败时也可手填。
+3. 点右上角「测试连接」，看到「连接正常」和测试译文后再点 **「保存配置」**。回到网页重新翻译。要切回本机内置翻译，把「当前使用」改回「Chrome 内置翻译」并保存。
 
-2. 在 Lens「接入」中选 `Custom`，协议选「OpenAI 兼容」，Endpoint 填 `http://localhost:11434/v1`，Model 填 `qwen2.5:7b`。若使用其他已下载的模型，填 `ollama ls` 中对应的完整名称。本机默认配置下，API Key 留空。[Ollama 接口说明](https://docs.ollama.com/api/openai-compatibility)
-3. 点「测试连接」，看到译文后点「保存配置」。如果返回 `403`，在 `chrome://extensions` 复制 Lens 的扩展 ID，把 `chrome-extension://你的扩展ID` 加入 Ollama 的 `OLLAMA_ORIGINS`，重启 Ollama 后重试。[Ollama 浏览器扩展配置](https://docs.ollama.com/faq#how-can-i-allow-additional-web-origins-to-access-ollama)
+![DeepSeek 接入示例。服务预设已填写请求地址和模型，密钥栏留空，底部显示实际请求路径](docs/images/provider-setup.png)
 
-   macOS 桌面版遇到上述 `403` 时，可用下面的命令添加来源。先把「你的扩展ID」换成刚复制的值。若已有其他允许的来源，用英文逗号保留在同一个值里。运行后从菜单栏退出并重新打开 Ollama。[Ollama 各系统环境变量说明](https://docs.ollama.com/faq#how-do-i-configure-ollama-server)
+<details>
+<summary>Ollama 第一次下载模型，或遇到 403</summary>
 
-   ```sh
-   launchctl setenv OLLAMA_ORIGINS "chrome-extension://你的扩展ID"
-   ```
+在运行 Chrome 的电脑上打开终端，下载一个模型并检查名称。以下以 [qwen2.5:7b](https://ollama.com/library/qwen2.5:7b) 为例。
 
-## 翻译第一篇网页
+```sh
+ollama pull qwen2.5:7b
+ollama ls
+```
 
-打开一篇英文文章，例如 MDN 的 JavaScript 入门文档。点网页右下角的 **「译」**，或打开 Lens 弹窗点 **「翻译当前页面」**。稍等片刻，正文原文下方就会逐段出现译文。点「恢复原文」可以切回原页面。[打开 MDN 英文文章](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Guide/Introduction)
+若服务返回 `403`，在 `chrome://extensions` 复制 Lens 的扩展 ID，按 [Ollama 浏览器来源配置](https://docs.ollama.com/faq#how-can-i-allow-additional-web-origins-to-access-ollama) 将 `chrome-extension://你的扩展ID` 添加到 `OLLAMA_ORIGINS`，重启 Ollama。macOS 桌面版可先替换命令里的扩展 ID，再运行下面的命令。已有的其他来源请以逗号分隔一并保留，随后从菜单栏退出并重开 Ollama。[各系统环境变量设置](https://docs.ollama.com/faq#how-do-i-configure-ollama-server)
 
-![双语对照实机截图，示例页面的英文段落下方显示绿色的演示译文](docs/images/bilingual-reading.png)
+```sh
+launchctl setenv OLLAMA_ORIGINS "chrome-extension://你的扩展ID"
+```
+
+</details>
+
+其他服务可选对应预设或「自定义」，使用 OpenAI 兼容的 Chat Completions 或 Anthropic 的 Messages 协议。填写 API 基础地址或完整请求地址，在表单底部核对实际路径。切换到另一服务来源时，Lens 会清空密钥栏。
+
+## 网页、字幕与写作
 
 | 想做什么 | 怎么操作 |
 | --- | --- |
-| 只翻一句 | 鼠标选中文字，点出现的「翻译选中文本」。结果面板里可以复制或朗读译文。 |
-| 用快捷键 | `Alt+T` 翻译整页或还原，`Alt+S` 翻译选中内容。macOS 上使用 `Option`。可在 `chrome://extensions/shortcuts` 修改。 |
-| 只看译文 | 在弹窗的「显示模式」中点「仅显示译文」。点「双语对照」可切回来。 |
-| 让一个网站自动翻译 | 在该网站打开弹窗，开启下方标有当前域名的「自动翻译」。以后浏览这个站点时，滚动出现的新段落也会翻译。 |
-| 控制选中文字后是否弹出按钮 | 弹窗里的「本站划词工具条」可选「自动」「手动」「关闭」。手动模式下，先选文字，再用右键菜单「打开划词工具条」。 |
-| 固定术语译法 | 在「设置 → 翻译 → 术语表」每行写一组，例如 `cache=缓存`，然后点「保存配置」。 |
+| 翻译整页 | 点悬浮按钮「译」或按 `Alt+T`，再按一次还原。可拖动按钮，隐藏后在弹窗重新打开「悬浮按钮」。 |
+| 读长文 | 翻译中打开弹窗查看进度，点「停止」保留已完成段落。服务恢复后可点「重试失败段落」。切换「双语对照」和「仅显示译文」会复用现有译文。 |
+| 只翻一个段落 | 鼠标指向段落，轻按一次 Alt 显示，再按一次收起。「设置 → 翻译」可以改用 Shift 或关闭。 |
+| 查一个词 | 选中文字点「翻译选中文本」，或按 `Alt+S`。支持复制和朗读。启用原句上下文时，模型可以解释词义。Chrome 内置模式分别翻译选词和原句。 |
+| 改变语言 | 弹窗有 22 个预设，选「更多语言…」可直接输入 `pt-BR` 等语言代码。模型也可用语言名称。阅读与写作语言独立设置。 |
+| 读 GitHub 讨论 | 在 issue 或 PR 里翻译页面，优先读取标题、描述和评论，跳过代码和差异区域。 |
+| 统一术语 | 在「设置 → 翻译 → 术语表」每行填一组 `cache=缓存`，最多 200 条。`#` 开头为注释。仅发送与当前请求匹配的词条，手填译法优先。 |
+| 翻译草稿 | 右键输入框，选「翻译当前输入框」。默认译成英语，`/ja 明天见` 会临时译成日语。翻译时继续编辑会取消替换。在未改动的输入框里按 Esc 或选「恢复输入框原稿」可撤销。 |
+| 看 YouTube | 在有字幕的视频开启 CC，再点 Lens 弹窗的「开启双语字幕」。跳转进度会丢弃旧译文。需要视频提供字幕，Lens 不转录音频。 |
 
-## 按场景使用
+macOS 用 Option 代替 Alt。在 `chrome://extensions/shortcuts` 修改快捷键，也可给恢复原文、输入框翻译、打开划词工具条等操作分配快捷键。
 
-| 场景 | 操作 |
-| --- | --- |
-| 只读一个段落 | 光标移到段落上，轻按一次 Alt（Mac 用 Option）显示译文，再按一次收起。可在「设置 → 翻译」改为 Shift 或关闭。 |
-| 查词义 | 选中原句里的词或短语，再点「翻译选中文本」。模型会解释它在这句话里的含义。Chrome 模式会显示选词和整句的译文。 |
-| 写评论或邮件 | 在「设置 → 翻译」设置写作目标语言，默认英语。在输入框里写好草稿，右键选择「翻译当前输入框」。写成 `/ja 明天见` 会临时译成日语。翻译后按 Esc 或在右键菜单点「恢复输入框原稿」可撤销。 |
-| 读 GitHub issue 或 PR | 像平时一样翻译页面。内置规则选择标题、描述和评论，跳过代码与 diff。 |
-| 长文中统一术语 | 配置模型后默认开启。长页面会多发一次请求，从正文节选中提取主题和最多 12 个术语，供后续批次使用。手填术语优先。可在「设置 → 翻译」关闭。 |
-| 看 YouTube 字幕 | 在有字幕的视频中开启播放器的 CC，再点扩展弹窗的「开启双语字幕」。跳转进度或切换字幕后，译文跟随当前字幕。视频需要有字幕轨。 |
-| 读 PDF | 在弹窗打开「PDF 与图片阅读器」，选择有文字层的 PDF，再点原页段落。右侧显示该段原文和译文，图表保留在原位。常见 PDF 链接可直接打开。受登录保护的文档请先保存到本机。 |
-| 翻译报错截图或说明图 | 右键点图片，选择「识别并翻译图片」。侧栏会在本机识别文字并翻译。可切换英语、简体中文或日语识别，也可以修正原文再点「翻译文字」。阅读器也能打开本机图片。 |
+### 自动翻译与站点例外
 
-![阅读器实机截图，原始 PDF 和图表在左，所选段落的原文与示例译文在右](docs/images/pdf-reader.png)
+默认关闭自动翻译。要边滚动边翻译，在目标网站打开弹窗，开启域名旁的「自动翻译」。点「显示原文」只暂停当前页面，可点「恢复本页自动翻译」。要更改长期规则，在弹窗关闭开关或进入「设置 → 站点」，添加、搜索和删除规则。站点变更立即保存。
+
+- 网页自动翻译按域名匹配，也作用于子域名。粘贴完整网址时只保留主机名。下图的 `example.com` 总是翻译，而更具体的 `news.example.com` 不自动翻译。
+- 「本站划词工具条」区分协议、主机和端口。选「手动」后先选文字，再用右键菜单「打开划词工具条」。选「关闭」仍能使用 `Alt+S`。
+
+![站点设置中的父域名和子域名例外，以及只对 HTTPS 来源生效的划词工具条规则](docs/images/site-rules.png)
+
+## PDF、扫描页和截图
+
+打开弹窗的 **「PDF 与图片阅读器」**，选择或拖入文件。支持不超过 100 MB 的 PDF 和不超过 24 MB 的图片。打开常见 PDF 链接时，弹窗会提供「用 Lens 打开此 PDF」。需要登录或无法读取的文件，请先保存到本机。
+
+- **有文字层的 PDF** 可直接点选段落，或选「翻译整页」翻译当前页。用左右方向键翻页，输入页码后回车跳转。点击缩放百分比可恢复适应宽度。
+- **扫描页和图片** 在本机识别英文、简体中文或日文。在扫描页选「识别文字」，有文字层但要读图时选「识别本页图片」。网页图片可右键选「识别并翻译图片」。默认在识别后翻译，想先校对请开启「设置 → 翻译 → 模型请求与文字识别 → 图片和扫描页先核对识别结果，再手动翻译」。
+- **粘贴截图** 时总会先停下来等你核对。直接编辑「原文」，按 `Ctrl+Enter` 或 `⌘+Enter` 翻译。点「取消」或按 Esc 可以中止。译文旁的语言选择只作用于当前文件，打开下一份文件会回到阅读目标语言。
+
+![阅读器里点选 PDF 段落，左侧保留原有排版，右侧可以编辑原文、切换语言和复制译文](docs/images/pdf-reader.png)
+
+<details>
+<summary>查看扫描页识别与翻译示例</summary>
+
+![扫描页上的三行英文经本机识别后显示在原文框，下方显示演示译文](docs/images/scan.png)
+
+</details>
+
+截图使用示例网页、自制 PDF 和演示译文。实际识别和翻译效果取决于原件清晰度、语言对和所选引擎。
 
 ## 遇到问题
 
-| 现象 | 可以检查什么 |
+| 现象 | 解决办法 |
 | --- | --- |
-| 加载扩展时提示缺少清单文件 | 确认下载的是上方的扩展安装包，已解压，并在文件选择器中选中了直接包含 `manifest.json` 的那一层。若下载的是仓库源码，按下方「开发与许可证」构建后选择 `dist/`。 |
-| Chrome 未能加载语言包 | 检查网络后再次点击下载。打不开或设备受策略限制时，可在「设置 → 接入」选择云端或本地模型。 |
-| 测试连接返回 `401` 或提示模型不存在 | 核对密钥是否属于所选服务商，Endpoint 是否是 API 地址，Model 是否与服务商列出的模型 ID 完全一致。 |
-| 测试成功，回到网页却仍提示配置 API | 回设置点「保存配置」，等到出现保存提示，再回网页重试。 |
-| 自建接口提示网络错误 | 检查服务是否运行，并填写最终的请求地址。扩展会拒绝 HTTP 重定向，避免密钥或网页内容被转发给其他地址。 |
-| `429` 或本机模型频繁超时 | 到「翻译 → 速度与并发」降低「最大并发请求数」。本机模型首次加载较慢时，也可以调高「请求超时（毫秒）」。 |
-| 页面没有出现译文 | 在普通 HTTP 或 HTTPS 网页上试一段外语正文。默认会跳过已是目标语言的文字。扩展重新加载后，先刷新原来打开的网页。 |
+| 提示缺少清单文件 | 确认已解压安装包，并选中直接包含 `manifest.json` 的文件夹。如果下载的是仓库源码，按下方步骤构建后选 `dist/`。 |
+| 没有译文 | 先刷新网页，试一段与目标语言不同的普通正文。默认跳过已是目标语言的文本。Chrome 内部页和扩展商店页面无法注入译文。 |
+| 语言包一直未完成 | 检查网络、浏览器版本和组织策略，重试「测试连接」或换语言对。也可以手动选择模型。Lens 不会自动把内容转给云端。 |
+| `401`、`403` 或模型不存在 | 核对账户权限、服务预设、密钥和模型 ID。本地 Ollama 还要检查允许的来源。测试成功后记得点「保存配置」。 |
+| 自建服务连接失败 | 确认服务已启动，检查端口和设置页底部的请求路径。模型接口拒绝重定向，需填写最终的 API 地址。 |
+| `429` 或本机模型超时 | 在「翻译 → 速度与并发」降低最大并发请求数。本机可先试 1，大模型首次加载较慢时适当调高请求超时。 |
+| 图片识别为空 | 选对原文语言，换清晰的 PNG 或 JPEG。无法直接读取网页图片时，粘贴截图或从本机选择文件。 |
 
 ## 数据与权限
 
-Chrome 内置模式在设备上翻译，语言包由 Chrome 下载。选择模型时，扩展直接向配置的接口发送待翻译文字、目标语言和适用术语，可能附上页面标题、域名、选词所在原句，以及长文术语分析所需的节选（最多 5,500 字符）。默认会先在本机替换能识别的邮箱和电话号码，收到译文后恢复。这项设置适用于两种接口协议，覆盖范围限于这些格式。图片识别和 PDF 解析在本机完成，模型收到的是识别或选中的文字。读取在线文件时，阅读器会请求文件的原地址。自动翻译默认关闭。访问 HTTP 和 HTTPS 网站的权限用于读取网页文字、显示译文并连接配置的接口。
+- **Chrome 内置模式**在本机翻译，语言包由 Chrome 下载。PDF 解析和图片文字识别也在本机完成。读取在线文件时会访问原地址，阅读器不携带浏览器登录凭据。
+- **模型模式**会把待翻译的文字、目标语言和匹配术语直接发往你配置的服务。图片和 PDF 只提交提取或选中的文字。可在「翻译 → 模型请求与文字识别」独立关闭网页标题、域名及选词原句，以及长网页共用术语表。启用共用术语表时，长文会额外提交最多 5,500 个字符的节选，供模型提取主题和最多 12 个术语。
+- **联系方式**默认在本机替换常见邮箱和电话号码，在对应的译文中恢复。格式识别有局限，不能保证隐藏所有个人资料。处理敏感文件时，请使用合适的本机引擎，并在翻译前检查原文。
+- **设置与缓存**保存在当前浏览器。API Key 保存在本机扩展存储，模型请求由后台发送。译文缓存默认开启，默认保留 30 天、上限 8,000 条。可在「翻译 → 缓存」查看用量、清空或关闭。
+- **备份**默认导出已保存的设置和站点规则，不含 API Key 和译文缓存。勾选包含 API Key 时会写入明文。导入前先核对预览中的服务、密钥处理方式和自动翻译规则，再确认替换。换设备通常要重新填写密钥。分享配置前也要检查接口、术语表和域名。
+- **权限**用于读取 HTTP/HTTPS 网页、在当前标签页展示译文、连接所选接口、提供右键菜单和侧栏、保存设置及较大的本机译文缓存。[查看权限清单](static/manifest.json)
 
-设置、API Key 和译文缓存在当前浏览器保存。侧栏用于图片翻译，右键菜单用于图片、草稿和选中文字，当前标签页和脚本权限用于在打开的页面显示翻译。扩展请求本地存储和扩展存储额度，用于保存设置和较大的译文缓存。「设置 → 翻译 → 缓存」可以清空译文。
+## 从源码开发
 
-「设置 → 备份」默认导出偏好和站点规则。只有主动勾选「在导出文件中包含 API Key（明文）」才会把密钥写入 `lens-settings.json`。换设备恢复默认备份后，需要重新填写密钥。
-
-## 开发与许可证
-
-从源码构建时，安装 Node.js 22.13+ 的 LTS 版本及自带的 npm，在仓库根目录运行以下命令。[Node.js 下载](https://nodejs.org/zh-cn/download)
+使用 [Node.js](https://nodejs.org/zh-cn/download) 22.13+，持续集成使用 Node.js 24。在仓库根目录运行以下命令。
 
 ```sh
 npm ci
-npm run build
-npm run typecheck
-npm test
+npm run check
 ```
 
-在 Chrome 中加载生成的 `dist/`。开发时可运行 `npm run watch`，修改后在扩展卡片上点重新加载，再刷新测试网页。`npm run package` 会重新构建并在 `downloads/` 生成可分发的 ZIP。
+`check` 会检查类型、运行单元测试并构建 `dist/`。在 Chrome 中加载该目录。开发时可用 `npm run watch`，修改后在扩展管理页重新加载 Lens 并刷新测试网页。
 
-贡献站点规则时，编辑 [siteProfiles.json](src/features/translate/content/siteProfiles.json)。每条规则用 `host` 精确匹配域名、用 `path` 正则匹配路径、用 `include` 和 `exclude` CSS 选择器指定正文和例外区域。可参考 GitHub 规则，在 PR 中附上示例 URL，并说明应翻译和应跳过的元素。
+```sh
+npx playwright-core install --no-shell chromium
+npm run test:browser
+npm run package
+```
 
-扩展源码采用 MIT 许可证。安装包中 PDF、OCR 和字体的授权列在第三方声明中。[MIT 许可证](LICENSE) · [第三方声明](THIRD_PARTY_NOTICES.md)
+浏览器测试使用临时配置、本机模拟服务和示例页面，无需个人密钥。也可通过 `CHROMIUM_PATH` 指定 Chromium 或 Chrome for Testing 的可执行文件。打包命令会重新构建，逐文件核对 ZIP 与 `dist/` 并打印 SHA-256。CI 还会解压并测试生成的安装包。
+
+贡献网页适配时请编辑 [siteProfiles.json](src/features/translate/content/siteProfiles.json)，按 `host`、`path`、`include` 和 `exclude` 指定网站、路径、正文与排除区域。在 PR 中附上可复现的网址和预期效果。
+
+[MIT 许可证](LICENSE) · [第三方组件与授权](THIRD_PARTY_NOTICES.md)

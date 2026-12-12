@@ -1,63 +1,152 @@
 # Lens Translate
 
-[中文使用说明](README.md)
+[Download v1.2.0 for Chrome (ZIP, about 10 MB)](https://raw.githubusercontent.com/wzj1213/lens-translate/main/downloads/lens-translate-1.2.0.zip) · [中文说明](README.md) · [Build and test status](https://github.com/wzj1213/lens-translate/actions/workflows/check.yml)
 
-Read a page with a translation under each paragraph, or select a phrase to translate on its own. Translate on device with Chrome or connect a model you choose. Lens also reads captions, PDFs and screenshots and translates drafts in editable fields.
+Read a translation directly below each paragraph. Translate a selection or a single paragraph, or let Lens translate a site as you scroll. It also handles drafts in text fields, YouTube captions, PDFs, scans and screenshots.
 
-## Install in Chrome
+![Example article with English paragraphs and their Chinese translations. The floating button sits on the right.](docs/images/bilingual-reading.png)
 
-1. Download the built extension and extract it to a folder you intend to keep. [Download Lens Translate 1.1.0 (ZIP)](downloads/lens-translate-1.1.0.zip?raw=true)
-2. In Chrome 114 or later, open `chrome://extensions`, turn on **Developer mode**, click **Load unpacked**, and select the folder that directly contains `manifest.json`.
-3. Open the puzzle-piece menu in the Chrome toolbar and pin Lens. Click its icon, then the gear in the top right of the popup.
+## Install or upgrade
 
-## Try it without an API key
+1. Download the built ZIP above and extract it into a folder you plan to keep. Open the folder and check that `manifest.json` is right there. You can install this build without Node.js.
+2. In desktop Chrome 114 or later, open `chrome://extensions`, turn on **Developer mode**, click **Load unpacked** and choose that folder.
+3. Open the puzzle-piece menu, pin **Lens Translate** and refresh tabs you opened before installation.
 
-In desktop Chrome 138 or later, open an HTTPS article and click **Translate this page**. Click **Download language pack** on the page when prompted. After the initial download, Chrome translates supported language pairs on your device. Choose your reading language under **Settings → Translate**. Availability depends on your device, browser policies and language pair. [Chrome Translator API](https://developer.chrome.com/docs/ai/translator-api)
+**Upgrading an unpacked copy?** Export your settings from **Settings → Backup** first. Move the old folder aside for safekeeping and extract the new version to the original path, taking care to avoid an extra nested folder. Click Reload on the existing Lens card in `chrome://extensions` and refresh your tabs. Keep the existing installation to retain its settings.
 
-For contextual explanations, terminology across batches or additional languages, connect a model below. To switch back, choose **Chrome on-device translation** under **Connection → Active engine** and save.
+<details>
+<summary>Verify the SHA-256 digest of v1.2.0</summary>
 
-## Connect a model
+`184f31f0c3f07b2f4ab4681d5c921e2a6314e46bec8b374632cf97a93bd64a93`
 
-| | Cloud example · DeepSeek | Local example · Ollama |
-| --- | --- | --- |
-| Before you start | Create a key in your DeepSeek API account. API usage is billed by the provider. [Create a key](https://platform.deepseek.com/api_keys) | Install and start Ollama on the same computer as Chrome. Run `ollama pull qwen2.5:7b`, then check the exact model name with `ollama ls`. [Get Ollama](https://ollama.com/download) |
-| Provider preset | `DeepSeek` | `Custom` |
-| Protocol | OpenAI compatible | OpenAI compatible |
-| Endpoint | `https://api.deepseek.com/chat/completions` (prefilled) | `http://localhost:11434/v1` |
-| API key | Your DeepSeek key | Leave blank for the default local installation |
-| Model | `deepseek-flash` (prefilled) | `qwen2.5:7b` or the exact name shown by `ollama ls` |
+Run `shasum -a 256 lens-translate-1.2.0.zip` on macOS, `sha256sum lens-translate-1.2.0.zip` on Linux or `Get-FileHash .\lens-translate-1.2.0.zip -Algorithm SHA256` in Windows PowerShell. If the digest differs, download the file again.
 
-Choose a target language under **Translate**. The default is Simplified Chinese. Click **Test connection** and wait for a sample translation, then click **Save settings**.
+</details>
 
-If Ollama returns `403`, copy the extension ID from `chrome://extensions`, add `chrome-extension://YOUR_EXTENSION_ID` to Ollama’s `OLLAMA_ORIGINS`, and restart Ollama. [Ollama origin settings](https://docs.ollama.com/faq#how-can-i-allow-additional-web-origins-to-access-ollama)
+## Translate your first page
 
-## Try it
+Try the **Chrome on-device** engine in desktop Chrome 138 or later. You can start without an API key. Open an [English article](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Guide/Introduction), click Lens and select your **Reading language**. The default is Simplified Chinese. Click **Translate this page**. If Chrome prompts you, click **Download language pack** on the page. Look for translations below the paragraphs. Click **Show original** to restore the page.
 
-Open an article in a language different from your target. Click the floating button at the bottom right or **Translate this page** in the popup. Use **Restore original** to return to the original. To translate a phrase, select it and click **Translate selection**. If the tab was open during installation, reload it first.
+<img src="docs/images/open-settings-en.png" width="358" alt="Lens popup with the reading language, translation controls and a settings gear at the top right">
 
-![A sample English article with a Chinese translation below each paragraph](docs/images/bilingual-reading.png)
+On-device translation needs a secure page and a supported language pair. Availability depends on the browser, device and policy. Open the gear at the top right, choose **Access** and click **Test connection** to check your language pair. [Chrome Translator API](https://developer.chrome.com/docs/ai/translator-api)
 
-## Reading and writing
+## Connect your own model
 
-| Task | How to use it |
+Use a local server or a cloud service for contextual word explanations, consistent terminology across a long article or languages unavailable in Chrome. **Open the gear → Access → Active engine → Configured model** to reveal the provider fields.
+
+| Provider preset | Before you start | Default endpoint | Model |
+| --- | --- | --- | --- |
+| [DeepSeek](https://api-docs.deepseek.com/) | [Create a key](https://platform.deepseek.com/api_keys) and check your account balance | `https://api.deepseek.com/chat/completions` | `deepseek-flash` is prefilled. You can select another available ID. |
+| [Ollama](https://docs.ollama.com/api/openai-compatibility) | [Install and start Ollama](https://ollama.com/download), then pull a model | `http://localhost:11434/v1` | Use the exact installed name |
+| [LM Studio](https://lmstudio.ai/docs/developer/openai-compat) | Load a model and start the local server | `http://localhost:1234/v1` | Choose the ID served by your instance |
+
+1. Choose a preset, check the endpoint and port, and enter the key if your service requires one. Leave it blank for an unauthenticated local server. Cloud providers can bill both test requests and translations.
+2. Click **Load models** and choose an ID, or enter the ID manually. Lens fetches the list only when requested. You can still type the model ID if the provider has no listing API.
+3. Choose **Test connection**. When you see a sample translation, click **Save settings** and return to the article. To switch back, select **Chrome on-device translation** under **Active engine** and save.
+
+![DeepSeek selected in Access. The URL and model are prefilled and the key field is empty.](docs/images/provider-setup-en.png)
+
+<details>
+<summary>First Ollama download and HTTP 403 troubleshooting</summary>
+
+On the computer running Chrome, download a model and check its full name. This example uses [qwen2.5:7b](https://ollama.com/library/qwen2.5:7b).
+
+```sh
+ollama pull qwen2.5:7b
+ollama ls
+```
+
+If Ollama returns `403`, copy Lens's extension ID from `chrome://extensions`. Add `chrome-extension://YOUR_EXTENSION_ID` to `OLLAMA_ORIGINS` and restart Ollama. Preserve any other allowed origins in the same comma-separated value. See [allowed origins](https://docs.ollama.com/faq#how-can-i-allow-additional-web-origins-to-access-ollama) and [environment variables](https://docs.ollama.com/faq#how-do-i-configure-ollama-server).
+
+</details>
+
+For other services, choose the matching preset or **Custom**. Lens supports OpenAI-compatible Chat Completions and Anthropic Messages. Enter an API base URL or full request endpoint and verify the path shown below the form. Switching to a different service origin clears the key field.
+
+## Pages, captions and writing
+
+| Task | How to do it |
 | --- | --- |
-| Read one paragraph | Point to it and tap Alt (Option on macOS). Tap again to hide the translation. Choose Shift or turn this off in translation settings. |
-| Understand a word in context | Select a word or phrase in a sentence. With a model, Lens explains its meaning there. The on-device engine translates the word and the sentence. |
-| Translate a draft | Set **Writing language** (English by default). Right-click the focused field to translate it. A prefix such as `/ja See you tomorrow` overrides the language for one draft. Press Esc or choose **Restore original draft** to undo. |
-| Read GitHub | Page translation uses built-in rules for issue and PR titles, Markdown and comments. Code and diffs are skipped. |
-| Keep terminology consistent | With a configured model, long pages use one extra request to derive a topic and up to 12 recurring terms for later batches. Your manual glossary takes priority. You can disable this in translation settings. |
-| Watch YouTube | Enable CC on a video with an existing caption track, then select **Bilingual captions** in the popup. Seeking and track changes follow the current cue. |
-| Read a PDF | Open **PDF & image reader** from the popup and choose a text-layer PDF. Click a paragraph to show its source and translation alongside the original graphics. Direct PDF links can open automatically. Save private documents locally first. |
-| Translate an image | Right-click an image and choose **Read and translate image**, or open a file in the reader. OCR runs locally with bundled English, Simplified Chinese and Japanese models. Correct the recognized text and click **Translate text** to retry. |
+| Translate a page | Click the floating button or press `Alt+T`. Repeat to restore. Drag the button to move it, or re-enable **Floating button** in the popup after hiding it. |
+| Read long articles | Reopen the popup for progress. **Stop** keeps completed passages. Choose **Retry failed passages** after fixing an error. **Bilingual** and **Translation only** reuse existing results. |
+| Translate one paragraph | Point at the paragraph and tap Alt. Tap again to remove it. Choose Shift or turn this off under **Translate**. |
+| Look up a word | Select text and click **Translate selection** or press `Alt+S`. Copy or listen to the result. A model can explain a word in context when you enable the sentence option. Chrome translates the selection and sentence separately. |
+| Change languages | Choose one of 22 presets in the popup, or **More languages…** to enter a tag such as `pt-BR`. A model can also use a language name. Reading and writing have separate defaults. |
+| Read GitHub discussions | On issue and pull request pages, Lens targets titles, descriptions and comments, skipping code and diffs. |
+| Keep terminology consistent | Under **Translate → Glossary**, enter up to 200 pairs, one per line, such as `cache=缓存`. Lines starting with `#` are comments. Only matching terms go to the model. Your entries take precedence. |
+| Translate a draft | Right-click a field and choose **Translate the focused input box**. The writing default is English. Use `/ja See you tomorrow` to translate one draft into Japanese. Editing cancels pending replacement. Press Esc or **Restore original draft** to undo the last unchanged replacement. |
+| Watch YouTube | Turn on CC for a captioned video and choose **Bilingual captions** in Lens. Seeking discards stale translations. The video needs captions. Lens does not transcribe audio. |
 
-![PDF reader showing a selected paragraph and its sample translation alongside the original chart](docs/images/pdf-reader.png)
+Use Option on macOS. Customize the shortcuts or assign commands for restoring originals, translating a draft or opening the selection toolbar at `chrome://extensions/shortcuts`.
 
-## Data and development
+### Automatic translation and exceptions
 
-On-device translation, image recognition and PDF parsing run locally. In provider mode, Lens can include the selected sentence or a long-page excerpt of up to 5,500 characters. Recognized email addresses and phone numbers are replaced before requests and restored in the translation. The provider receives extracted or selected text. The reader fetches online files from their source.
+Automatic translation is off by default. Enable **Auto-translate** next to a site's domain to translate new paragraphs as you scroll. **Show original** pauses automatic translation on the current page. Choose **Resume on this page** to resume. For a lasting change, use the site switch or add, find and delete rules in **Settings → Sites**. Site changes save immediately.
 
-Lens sends text, the target language, applicable glossary terms, and sometimes the page title and hostname to your configured endpoint. Automatic translation is off by default. API keys, preferences, and cached translations are stored in the browser. Clearing the translation cache and exporting settings are available in Settings. The API key is included in a backup only if you explicitly select the plain-text export option.
+- Page rules apply to a domain and its subdomains. You can paste a URL. Lens keeps only its hostname. In the example below, `example.com` translates automatically, while the more specific `news.example.com` stays in its original language.
+- Selection toolbar exceptions use an exact origin, including scheme and port. With **Manual**, select text and choose **Open selection toolbar** from the context menu. **Off** leaves `Alt+S` available.
 
-To build from source, use Node.js 22.13+ LTS and run `npm ci`, then `npm run build`. Load the resulting `dist/` folder in Chrome. Run `npm run typecheck` and `npm test` to check changes, or `npm run package` to rebuild the downloadable ZIP. [MIT license](LICENSE)
+![Sites with an automatic translation rule, a subdomain exception and a manual selection toolbar for an HTTPS origin](docs/images/site-rules-en.png)
 
-To contribute a site profile, add an exact `host`, a `path` regular expression, and `include` / `exclude` CSS selectors to [siteProfiles.json](src/features/translate/content/siteProfiles.json). Include an example URL and the expected translated and excluded elements in your PR. Bundled PDF, OCR and font licenses are listed in the [third-party notices](THIRD_PARTY_NOTICES.md).
+## PDFs, scans and screenshots
+
+Choose **PDF & image reader** in the popup, then open or drop a PDF up to 100 MB or an image up to 24 MB. For recognized PDF links the popup offers **Open this PDF in Lens**. Save restricted files locally before opening them.
+
+- **PDFs with selectable text** support clicking a paragraph or choosing **Translate page** for the current page. Use the left and right arrows to navigate, enter a page number and press Enter, or click the zoom percentage to fit the width.
+- **Scans and images** use local English, Simplified Chinese or Japanese recognition. Choose **Recognize text** on a scan, or **Scan this page** for images on a page with text. Right-click an image on a website and choose **Read and translate image**. By default, recognition triggers translation. To review text first, enable **Review recognized text before translating images or scanned pages** under **Translate → Model requests and OCR**.
+- **Pasted screenshots** always wait for review. Edit the recognized text, then press `Ctrl+Enter` or `⌘+Enter`. Use **Cancel** or Esc to stop. The language beside the result applies to this file only. Opening another file restores your reading language.
+
+![A paragraph selected in a PDF, with the original layout on the left and an editable source, language selector and translation on the right](docs/images/pdf-reader-en.png)
+
+<details>
+<summary>See a scanned page after recognition</summary>
+
+![The reader recognizes three lines in an image and shows an example translation below the editable text](docs/images/scan-en.png)
+
+</details>
+
+Screenshots use sample pages, a custom PDF and illustrative translations. Results depend on image quality, language pair and engine.
+
+## Troubleshooting
+
+| Symptom | What to check |
+| --- | --- |
+| Missing manifest | Extract the built ZIP and select the folder directly containing `manifest.json`. For a source checkout, build it and choose `dist/`. |
+| No translation appears | Refresh the tab and try a regular paragraph in another language. Lens skips text it recognizes as the target language by default. Chrome internal pages and the Web Store restrict extensions. |
+| Language pack stalls | Check your connection, Chrome version and device policy. Test another pair or select a model manually. Lens does not switch to a cloud provider automatically. |
+| `401`, `403` or model missing | Verify account permissions, provider, API key and model ID. Check allowed origins for Ollama. Save after testing. |
+| Local connection fails | Start the server, check its port and verify the displayed request path. Use the final API address. Model requests reject redirects. |
+| `429` or timeouts | Reduce concurrency under **Translate → Speed & concurrency**. For a local model, start with 1 and increase the timeout if the model takes time to load. |
+| Empty recognition result | Check the recognition language or try a clearer PNG or JPEG. For inaccessible web images, paste a screenshot or open a local file. |
+
+## Data and permissions
+
+- **Chrome on-device translation** runs locally. Chrome downloads its language packs. PDF parsing and OCR run locally too. When fetching an online file, the reader contacts its source without browser login credentials.
+- **Configured models** receive the text to translate, target language and applicable terms directly at the endpoint you choose. For images and PDFs, the provider receives extracted or selected text. Under **Translate → Model requests and OCR**, you can independently disable page context (title, hostname and the sentence around a selection) and long-page terminology. The latter can send an additional sample of up to 5,500 characters to extract a topic and up to 12 terms.
+- **Contact details** matching common email and phone formats are masked by default and restored in their corresponding translations. Pattern matching cannot catch every personal detail. Choose an appropriate local engine and review sensitive text before translating.
+- **Storage** stays in the current browser profile. The extension stores the API key locally and makes model requests in its background worker. Translation caching defaults to 30 days and 8,000 entries. Inspect usage, disable caching or clear it under **Translate → Cache**.
+- **Backup** exports saved preferences and site rules. It omits cached translations and excludes the API key by default. Explicitly including the key writes it in plain text. Review the provider, key handling and automatic translation rules before confirming a replacement. On a new device, re-enter your key. Check endpoints, terms and domains before sharing a backup.
+- **Permissions** let Lens read HTTP and HTTPS pages, display translations in the current tab, reach the selected provider, show context menus and the side panel, and store preferences and a larger local cache. [View the manifest](static/manifest.json)
+
+## Build from source
+
+Use [Node.js](https://nodejs.org/en/download) 22.13 or later. CI uses Node.js 24. Run these commands at the repository root.
+
+```sh
+npm ci
+npm run check
+```
+
+`check` runs type checking, unit tests and a production build. Load `dist/` as an unpacked extension. For development, use `npm run watch`, reload Lens on the extensions page and refresh your test tab.
+
+```sh
+npx playwright-core install --no-shell chromium
+npm run test:browser
+npm run package
+```
+
+The browser tests use a temporary profile, sample pages and a loopback model fixture. No personal keys are needed. You can also set `CHROMIUM_PATH` to the executable for Chromium or Chrome for Testing. Packaging rebuilds the extension, compares every ZIP entry with `dist/` and prints the SHA-256 digest. CI tests the extracted archive.
+
+To contribute a site profile, edit [siteProfiles.json](src/features/translate/content/siteProfiles.json). Use `host`, `path`, `include` and `exclude` to identify the site, URL path, content and exceptions. Include a reproducible URL and the expected behavior in your pull request.
+
+[MIT license](LICENSE) · [Third-party components and licenses](THIRD_PARTY_NOTICES.md)
