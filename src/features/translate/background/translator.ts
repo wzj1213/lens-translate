@@ -216,13 +216,14 @@ export async function requestTranslation(
 
   // Map a wire ordinal back to its real segment id, at most once.
   const seen = new Set<string>();
-  const resolve = (rows: Array<{ id: string; translated: string }>): TranslatedItem[] => {
+  const resolve = (rows: TranslatedItem[], privacy: ReturnType<typeof protectMessages>): TranslatedItem[] => {
     const out: TranslatedItem[] = [];
     for (const row of rows) {
+      if (!/^[1-9]\d*$/.test(row.id) || !row.translated.trim()) continue;
       const source = items[Number(row.id) - 1];
       if (!source || seen.has(source.id)) continue;
       seen.add(source.id);
-      out.push({ id: source.id, translated: row.translated });
+      out.push({ id: source.id, translated: privacy.restore(row.translated, source.text) });
     }
     return out;
   };
@@ -239,7 +240,7 @@ export async function requestTranslation(
       let buffer = "";
       content = await readSseText(response, settings.protocol, (chunk) => {
         buffer += chunk;
-        const ready = resolve(scanCompletedItems(buffer, scan).map(row => ({ ...row, translated: privacy.restore(row.translated) })));
+        const ready = resolve(scanCompletedItems(buffer, scan), privacy);
         if (!ready.length) return;
         delivered.push(...ready);
         onPartial?.(ready);
@@ -253,7 +254,7 @@ export async function requestTranslation(
     const allowed = new Set(wire.map((item) => item.id));
     let rest: TranslatedItem[] = [];
     try {
-      rest = resolve(normalizeTranslatedItems(parseLooseJson(content), allowed).map(row => ({ ...row, translated: privacy.restore(row.translated) })));
+      rest = resolve(normalizeTranslatedItems(parseLooseJson(content), allowed), privacy);
     } catch (error) {
       // Malformed tail (truncated by max_tokens, trailing prose). Anything the
       // stream already produced is still good — only fail if nothing arrived.
@@ -296,7 +297,7 @@ export async function requestTranslationStream(
   try {
     const { response, stream, privacy } = await fetchCompletion(endpoint, messages, settings, abort.signal, true, 8192);
     const raw = await readSseText(response, settings.protocol, privacy.masked ? () => {} : onDelta, stream);
-    const translated = privacy.restore(raw);
+    const translated = privacy.restore(raw, context?.sentence ? text + "\n" + context.sentence : text);
     if (privacy.masked && translated) onDelta(translated);
     if (!translated) throw new Error("The model returned an empty translation.");
     return translated;

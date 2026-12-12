@@ -1,31 +1,44 @@
 import type { ChatMessage } from "./prompt";
 
-const EMAIL = /[\w.!#$%&'*+/=?^{}|~-]+@[\w.-]+\.[A-Za-z]{2,}/g;
+// Restrict a match to a single address so long runs of text stay cheap to scan.
+const EMAIL = /[\w.!#$%&'*+/=?^{}|~-]{1,64}@[\w.-]{1,253}\.[A-Za-z]{2,63}/g;
 const PHONE = /(?<![\w])(?:\+?\d{1,3}[-. ]?)?(?:\(\d{2,4}\)|\d{2,4})[-. ]?\d{3,4}[-. ]?\d{4}(?![\w])/g;
+const PLACEHOLDER = /__LENS_[a-f0-9]{32}_\d+__/g;
 
 export function protectMessages(messages: ChatMessage[], enabled: boolean) {
-  const values = new Map<string, string>();
-  const prefix = "__LENS_" + crypto.randomUUID().replace(/-/g, "") + "_";
+  const tokens = new Map<string, string>();
+  const originals = new Map<string, string>();
+  let prefix = "";
+
   const tokenFor = (value: string) => {
-    let token = values.get(value);
+    let token = tokens.get(value);
     if (!token) {
-      token = prefix + values.size + "__";
-      values.set(value, token);
+      prefix ||= "__LENS_" + crypto.randomUUID().replace(/-/g, "") + "_";
+      token = prefix + tokens.size + "__";
+      tokens.set(value, token);
+      originals.set(token, value);
     }
     return token;
   };
+
   const protectedMessages = enabled ? messages.map(message => ({
     ...message, content: message.content.replace(EMAIL, tokenFor).replace(PHONE, tokenFor),
   })) : messages;
-  if (values.size && protectedMessages[0]?.role === "system") {
-    protectedMessages[0].content += "\nCopy all __LENS_…__ placeholders exactly.";
+  if (tokens.size && protectedMessages[0]?.role === "system") {
+    protectedMessages[0].content += "\nCopy all __LENS_…__ placeholders exactly and keep each one in its original item.";
   }
+
   return {
     messages: protectedMessages,
-    masked: values.size > 0,
-    restore(text: string): string {
-      for (const [value, token] of values) text = text.split(token).join(value);
-      return text;
+    masked: tokens.size > 0,
+    restore(text: string, source?: string): string {
+      if (!tokens.size) return text;
+      return text.replace(PLACEHOLDER, token => {
+        const value = originals.get(token);
+        if (value === undefined) return token;
+        // Never reinsert an address from a different row, page title or glossary.
+        return source === undefined || source.includes(value) ? value : "[redacted]";
+      });
     },
   };
 }
