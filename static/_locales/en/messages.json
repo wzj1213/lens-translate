@@ -953,5 +953,23 @@
   },
   "errBatchFormat": {
     "message": "The model did not return translations in the required JSON format. Try a different model or a smaller batch."
+  },
+  "errAuth": {
+    "message": "Check the API key and model permissions in Settings."
+  },
+  "errBalance": {
+    "message": "Check your provider’s balance or quota before retrying."
+  },
+  "errEndpoint": {
+    "message": "Check the endpoint, protocol and model ID in Settings."
+  },
+  "errRateLimit": {
+    "message": "The service is limiting requests. Wait a moment or reduce concurrency in Settings."
+  },
+  "errServer": {
+    "message": "The model service could not finish. Try again or test the connection in Settings."
+  },
+  "errNetwork": {
+    "message": "Cannot reach the model service. Check the endpoint and make sure the server is running."
   }
 }

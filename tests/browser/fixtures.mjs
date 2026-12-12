@@ -40,7 +40,7 @@ function respond(request, response, requests) {
       response.setHeader("Content-Type", "application/json");
       if (fail) {
         response.statusCode = 403;
-        response.end(JSON.stringify({ error: { message: "Check settings" } }));
+        response.end(JSON.stringify({ error: { message: "Check service account private-diagnostics@test.example" } }));
         return;
       }
       if (text.includes("Slow response")) await delay(600);

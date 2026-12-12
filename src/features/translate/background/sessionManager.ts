@@ -6,8 +6,8 @@ import { t } from "@shared/i18n";
 import { getRetryDelayMs, isRetryable, type ApiErrorLike } from "@shared/retry";
 import { loadSettings, publicSettings } from "@shared/settings";
 import type { PageContext, PortOutbound, Segment, Settings, TranslatedItem } from "@shared/types";
-import { createId, normalizeText, toUserMessage } from "@shared/util";
-import { BatchOutputError, sanitizeSecrets } from "@features/translate/background/apiError";
+import { createId, normalizeText } from "@shared/util";
+import { BatchOutputError, pageFailure } from "@features/translate/background/apiError";
 import type { PersistentCache } from "@features/translate/background/persistentCache";
 import { parseGlossary } from "@shared/prompt";
 import { requestDocumentGuide, requestTranslation, type DocumentGuide } from "@features/translate/background/translator";
@@ -122,7 +122,7 @@ export class TranslationSession {
         // limit still apply to the same service used by the entire queue.
         const error = reason as ApiErrorLike;
         if (serviceRejected(error)) {
-          this.fatal(sanitizeSecrets(toUserMessage(reason), settings.apiKey), true);
+          this.fatal(pageFailure(reason), true);
           return;
         }
         if (throttled(error)) this.resumeAt = Date.now() + getRetryDelayMs(error, 0);
@@ -183,7 +183,7 @@ export class TranslationSession {
         if (!this.cancelled) this.schedulePump();
       })
       .catch(error => {
-        if (!this.cancelled) this.fatal(sanitizeSecrets(toUserMessage(error), this.settings?.apiKey));
+        if (!this.cancelled) this.fatal(pageFailure(error));
       });
     return this.ingestChain;
   }
@@ -403,7 +403,7 @@ export class TranslationSession {
     } catch (error) {
       if (this.cancelled || controller.signal.aborted) return;
       this.recordFailure();
-      const safeMessage = sanitizeSecrets(toUserMessage(error), settings.apiKey);
+      const safeMessage = pageFailure(error);
 
       // A stream can break after delivering part of the batch. Everything below
       // works on the REMAINING items only: re-requesting delivered ones wastes

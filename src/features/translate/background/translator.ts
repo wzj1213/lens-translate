@@ -44,7 +44,7 @@ function makeAbort(timeoutMs: number, parent: AbortSignal): AbortBundle {
 // must work. Only malformed or non-http(s) endpoints are rejected here.
 function assertValidEndpoint(endpoint: string): void {
   const check = validateEndpointUrl(endpoint, { allowPrivate: true });
-  if (!check.ok) throw new Error(check.reason);
+  if (!check.ok) throw new Error(t("invalidEndpoint"));
 }
 
 export function authHeaders(settings: Pick<Settings, "protocol" | "apiKey">): Record<string, string> {

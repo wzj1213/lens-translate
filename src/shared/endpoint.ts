@@ -93,3 +93,7 @@ export function isPrivateHost(hostname: string): boolean {
   if (/^f[cd][0-9a-f]{2}:/.test(host) || host.startsWith("fe80:")) return true;
   return false;
 }
+
+export function sensitiveParameter(name: string): boolean {
+  return /(key|token|secret|pass(word)?|auth|signature|credential|^sig$)/i.test(name);
+}

@@ -18,7 +18,7 @@ import type {
   Settings,
 } from "@shared/types";
 import { normalizeText, toUserMessage } from "@shared/util";
-import { sanitizeSecrets } from "@features/translate/background/apiError";
+import { pageFailure, sanitizeSecrets } from "@features/translate/background/apiError";
 import { PersistentCache } from "@features/translate/background/persistentCache";
 import { clearDocumentGuides, pageContextOf, TranslationSession } from "@features/translate/background/sessionManager";
 import { requestTranslation, requestTranslationStream } from "@features/translate/background/translator";
@@ -133,13 +133,14 @@ chrome.runtime.onMessage.addListener((message: RuntimeRequest, sender, sendRespo
   if (message?.type === "LIST_MODELS") {
     listModels(message.settings)
       .then(models => sendResponse({ ok: true, models }))
-      .catch(error => sendResponse({ ok: false, error: sanitizeSecrets(toUserMessage(error), message.settings.apiKey) }));
+      .catch(error => sendResponse({ ok: false, error: sanitizeSecrets(toUserMessage(error), message.settings.apiKey, message.settings.endpoint) }));
     return true;
   }
   if (message?.type === "TEST_CONNECTION") {
     testConnection(message.settings)
       .then((result) => sendResponse({ ok: true, result }))
-      .catch((error) => sendResponse({ ok: false, error: toUserMessage(error) }));
+      .catch(error => sendResponse({ ok: false, error: error instanceof TypeError ? t("errNetwork") :
+        sanitizeSecrets(toUserMessage(error), message.settings.apiKey, message.settings.endpoint) }));
     return true;
   }
   if (message?.type === "GET_CACHE_STATS") {
@@ -192,7 +193,7 @@ function handleSessionPort(port: chrome.runtime.Port): void {
     if (message?.type === "START_TRANSLATION") {
       session.start(message.segments ?? [], typeof message.sample === "string" ? message.sample : "").catch((error) => {
         try {
-          port.postMessage({ type: "FATAL_ERROR", message: toUserMessage(error) });
+          port.postMessage({ type: "FATAL_ERROR", message: pageFailure(error) });
         } catch {
           /* tab gone */
         }
@@ -283,7 +284,6 @@ async function runSelection(
     send({ type: "DONE", translated, fromCache: false });
   } catch (error) {
     if (signal.aborted) return;
-    const settings = await loadSettings().catch(() => null);
-    send({ type: "ERROR", message: sanitizeSecrets(toUserMessage(error), settings?.apiKey) });
+    send({ type: "ERROR", message: pageFailure(error) });
   }
 }

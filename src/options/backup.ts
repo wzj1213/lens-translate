@@ -1,5 +1,5 @@
 import { DEFAULT_SETTINGS } from "@shared/constants";
-import { httpOrigin } from "@shared/endpoint";
+import { httpOrigin, sensitiveParameter } from "@shared/endpoint";
 import { normalizeSettings } from "@shared/settings";
 import type { Settings } from "@shared/types";
 
@@ -11,7 +11,7 @@ function publicEndpoint(settings: Settings): string {
   const url = new URL(settings.endpoint);
   url.hash = "";
   for (const [name, value] of [...url.searchParams]) {
-    if (/(key|token|secret|pass(word)?|auth|signature|credential|^sig$)/i.test(name) ||
+    if (sensitiveParameter(name) ||
         (settings.apiKey && value.includes(settings.apiKey))) url.searchParams.delete(name);
   }
   try {

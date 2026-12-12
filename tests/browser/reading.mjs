@@ -23,6 +23,8 @@ export async function recovery({ article, command, requests, set }) {
   await command(page, "TRANSLATE_PAGE");
   await until(async () => (await command(page, "GET_STATUS")).failed === 170);
   assert.equal(requests.length, 1);
+  assert.match(await page.locator(".lens-error").first().getAttribute("title"), /403/);
+  assert.doesNotMatch(await page.content(), /private-diagnostics/);
   await command(page, "RETRY_FAILED");
   await until(async () => (await command(page, "GET_STATUS")).translated === 170);
   assert.equal(await page.locator(".lens-error, .lens-pending").count(), 0);

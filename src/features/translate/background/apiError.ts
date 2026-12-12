@@ -1,5 +1,6 @@
+import { sensitiveParameter } from "@shared/endpoint";
 import { t } from "@shared/i18n";
-import { trimErrorText } from "@shared/util";
+import { toUserMessage, trimErrorText } from "@shared/util";
 
 export interface ApiError extends Error {
   status?: number;
@@ -28,30 +29,78 @@ export interface ParsedApiError {
   raw: string;
 }
 
-/** Redact API keys and bearer tokens from any text before it reaches the user. */
-export function sanitizeSecrets(text: string, apiKey?: string): string {
-  let out = String(text ?? "");
-  if (apiKey && apiKey.length >= 6) {
-    out = out.split(apiKey).join("[redacted]");
+/** Page elements are readable by the host site. Never send provider diagnostics there. */
+export function pageFailure(reason: unknown): string {
+  const status = (reason as ApiError | null)?.status;
+  if (typeof status === "number" && Number.isInteger(status)) {
+    const hint = status === 401 || status === 403 ? t("errAuth") :
+      status === 402 ? t("errBalance") :
+      status === 429 ? t("errRateLimit") :
+      status >= 500 ? t("errServer") : t("errEndpoint");
+    return "HTTP " + status + " — " + hint;
   }
-  out = out.replace(/Bearer\s+[\w.\-]+/gi, "Bearer [redacted]");
+  if (reason instanceof TypeError) return t("errNetwork");
+  const message = toUserMessage(reason);
+  const allowed = [t("errTimeout"), t("errStream"), t("errTruncated"), t("errRefused"),
+    t("errBatchFormat"), t("toastNeedConfig"), t("toastNoText"), t("invalidEndpoint")];
+  return allowed.includes(message) ? message : t("errServer");
+}
+
+/** Detailed diagnostics stay in the extension's settings page. Redact before truncating. */
+export function sanitizeSecrets(text: string, apiKey?: string, endpoint?: string): string {
+  let out = String(text ?? "");
+  const redact = (value: string) => {
+    if (!value) return;
+    out = out.split(value).join("[redacted]");
+    try { out = out.split(encodeURIComponent(value)).join("[redacted]"); }
+    catch { /* a malformed key can contain an unpaired surrogate */ }
+  };
+  if (apiKey) redact(apiKey);
+  if (endpoint) {
+    try {
+      for (const [name, value] of new URL(endpoint).searchParams) {
+        if (sensitiveParameter(name)) redact(value);
+      }
+    } catch { /* Invalid endpoints are rejected before fetch. */ }
+  }
+  out = out.replace(/Bearer\s+[^\s,"']+/gi, "Bearer [redacted]");
   out = out.replace(/sk-[A-Za-z0-9_\-]{6,}/g, "sk-[redacted]");
   return out;
 }
 
+async function readErrorBody(response: Response): Promise<string> {
+  if (!response.body) return "";
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let size = 0;
+  let text = "";
+  try {
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) return text + decoder.decode();
+      size += value.byteLength;
+      if (size > 32 * 1024) {
+        void reader.cancel().catch(() => {});
+        return "";
+      }
+      text += decoder.decode(value, { stream: true });
+    }
+  } finally { reader.releaseLock(); }
+}
+
 export async function readApiError(response: Response): Promise<ParsedApiError> {
-  const text = await response.text().catch(() => "");
-  if (!text) return { message: "", type: "", raw: "" };
+  const text = await readErrorBody(response).catch(() => "");
+  if (!text || /^\s*</.test(text)) return { message: "", type: "", raw: "" };
   try {
     const parsed = JSON.parse(text);
     const payload = parsed.error || parsed;
     return {
-      message: String(payload.message || payload.error || trimErrorText(text)),
+      message: String(payload.message || payload.error || text),
       type: String(payload.type || payload.code || ""),
-      raw: trimErrorText(text),
+      raw: text,
     };
   } catch {
-    return { message: trimErrorText(text), type: "", raw: trimErrorText(text) };
+    return { message: text, type: "", raw: text };
   }
 }
 
@@ -75,7 +124,7 @@ export function formatApiError(
       ? t("errKimiCoding")
       : "This endpoint/model is Kimi Code (coding agents only). Use the Moonshot Open Platform base URL (e.g. https://api.moonshot.cn/v1) and a matching key.";
   }
-  const detail = sanitizeSecrets(apiError.message || apiError.raw, apiKey);
+  const detail = trimErrorText(sanitizeSecrets(apiError.message || apiError.raw, apiKey, endpoint));
   return `HTTP ${status}${detail ? ` — ${detail}` : ""}`;
 }
 
