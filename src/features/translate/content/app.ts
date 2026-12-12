@@ -382,6 +382,7 @@ export class TranslatorApp {
         }
       },
       onFatal: (msg) => {
+        if (this.autoActive) this.pauseAuto();
         this.remaining = [];
         this.renderer.dropUnresolved();
         showToast(msg, "error", 6000);

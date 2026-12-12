@@ -1,16 +1,33 @@
 import { translatePassage } from "./passage";
 import { bcp47For } from "./constants";
+import { detectBaseLang } from "./langDetect";
 import { t } from "./i18n";
 
 interface LanguagePair { sourceLanguage: string; targetLanguage: string }
-interface BrowserTranslator { translate(text: string, options: { signal?: AbortSignal }): Promise<string> }
+interface BrowserTranslator {
+  translate(text: string, options: { signal?: AbortSignal }): Promise<string>;
+  destroy?(): void;
+}
 interface NativeApi {
   availability(pair: LanguagePair): Promise<string>;
   create(options: LanguagePair & { signal?: AbortSignal; monitor?: (monitor: EventTarget) => void }): Promise<BrowserTranslator>;
 }
-const ready = new Map<string, Promise<BrowserTranslator>>();
+interface SharedPair {
+  controller: AbortController;
+  users: number;
+  promise: Promise<BrowserTranslator>;
+  translator?: BrowserTranslator;
+}
 
-function languageTag(value: string): string {
+const ready = new Map<string, SharedPair>();
+const MAX_PAIRS = 4;
+const DOWNLOAD_TIMEOUT_MS = 120_000;
+
+export class UnsupportedPair extends Error {
+  constructor(readonly pair: LanguagePair) { super(t("nativePairUnavailable")); }
+}
+
+export function languageTag(value: string): string {
   const tag = bcp47For(value) ?? value;
   try {
     const locale = new Intl.Locale(tag);
@@ -20,76 +37,172 @@ function languageTag(value: string): string {
 }
 
 export async function sourceLanguage(text: string, hint = ""): Promise<string> {
-  if (/[\u3040-\u30ff]/u.test(text)) return "ja";
-  if (/[\uac00-\ud7af]/u.test(text)) return "ko";
-  if (/[\u4e00-\u9fff]/u.test(text)) return /^zh/i.test(hint) ? hint : "zh";
+  const script = detectBaseLang(text);
+  const page = languageTag(hint);
+  if (script === "zh") return page === "zh-Hant" || page === "ja" ? page : "zh";
+  if (script === "ja" || script === "ko") return script;
   try {
     const detected = await chrome.i18n.detectLanguage(text);
     const best = detected.languages[0];
-    if (best && best.language !== "und" && (detected.isReliable || best.percentage >= 75)) return best.language;
-  } catch { /* Detection is optional on older browsers. */ }
-  const pageLang = languageTag(hint);
-  if (/[a-z]/i.test(text) && /^(zh|ja|ko)(-|$)/i.test(pageLang)) return "en";
-  return pageLang || "en";
+    if (best && best.language !== "und" && (detected.isReliable || best.percentage >= 75)) {
+      const lang = languageTag(best.language);
+      if (lang && (script !== "latin" || !/^(zh|ja|ko)/.test(lang))) return lang;
+    }
+  } catch { /* Script and page language are sufficient for many short labels. */ }
+  if (script !== "latin" && script !== "unknown") {
+    if (script === "ru" && ["uk", "bg", "sr"].includes(page)) return page;
+    return script;
+  }
+  if (script === "latin" && /^(zh|ja|ko|ru|ar|he|el|hi|th)(-|$)/.test(page)) return "en";
+  return page || "en";
 }
 
-function installPack(api: NativeApi, pair: LanguagePair, signal?: AbortSignal): Promise<BrowserTranslator> {
+function apiForBrowser(): NativeApi {
+  const api = (globalThis as unknown as { Translator?: NativeApi }).Translator;
+  if (!api) throw new Error(t("nativeUnavailable"));
+  return api;
+}
+
+function installPack(api: NativeApi, pair: LanguagePair, signal: AbortSignal): Promise<BrowserTranslator> {
   return new Promise((resolve, reject) => {
     const panel = document.createElement("aside");
     panel.dataset.lensUi = "language-pack";
     panel.setAttribute("role", "status");
-    panel.style.cssText = "position:fixed;right:16px;bottom:68px;z-index:2147483647;padding:12px;background:#fff;color:#182623;border:1px solid #bbb;border-radius:8px;font:14px system-ui;box-shadow:0 2px 12px #0002";
+    panel.setAttribute("translate", "no");
+    panel.style.cssText = "position:fixed;right:14px;bottom:78px;z-index:2147483647;box-sizing:border-box;max-width:calc(100vw - 28px);display:flex;align-items:center;flex-wrap:wrap;gap:8px;padding:12px;background:#fff;color:#182623;border:1px solid #c7d5d0;border-radius:12px;font:14px/1.5 system-ui;box-shadow:0 4px 24px #132f2726";
     const label = document.createElement("span");
-    label.textContent = t("nativePack", [pair.sourceLanguage, pair.targetLanguage]) + " ";
+    label.textContent = t("nativePack", [pair.sourceLanguage, pair.targetLanguage]);
     const download = document.createElement("button");
     download.textContent = t("nativeDownload");
     const cancel = document.createElement("button");
     cancel.textContent = t("cancelAction");
-    for (const button of [download, cancel]) button.type = "button";
+    for (const button of [download, cancel]) {
+      button.type = "button";
+      button.style.cssText = "border:0;border-radius:7px;display:inline-block;cursor:pointer;font:600 13px system-ui;padding:7px 11px;background:#e9f2ef;color:#164b3b";
+    }
+    download.style.background = "#146c52";
+    download.style.color = "#fff";
     const controller = new AbortController();
-    const clean = () => { panel.remove(); signal?.removeEventListener("abort", abort); };
-    const abort = () => { controller.abort(); clean(); reject(new DOMException(t("nativeCancelled"), "AbortError")); };
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const clean = () => {
+      clearTimeout(timer);
+      panel.remove();
+      signal.removeEventListener("abort", abort);
+    };
+    const abort = () => {
+      controller.abort();
+      clean();
+      reject(new DOMException(t("nativeCancelled"), "AbortError"));
+    };
     cancel.addEventListener("click", event => { if (event.isTrusted) abort(); });
-    download.addEventListener("click", event => {
+    download.addEventListener("click", async event => {
       if (!event.isTrusted || download.disabled) return;
       download.disabled = true;
-      label.textContent = t("nativeProgress", "0") + " ";
-      api.create({ ...pair, signal: controller.signal, monitor(monitor) {
-        monitor.addEventListener("downloadprogress", event => {
-          label.textContent = t("nativeProgress", String(Math.round((event as ProgressEvent).loaded * 100)));
-        });
-      }}).then(resolve, error => {
-        reject(controller.signal.aborted ? error : new Error(t("nativePackFailed")));
-      }).finally(clean);
+      label.textContent = t("nativeProgress", "0");
+      timer = setTimeout(() => {
+        controller.abort();
+        clean();
+        reject(new Error(t("nativePackFailed")));
+      }, DOWNLOAD_TIMEOUT_MS);
+      try {
+        const translator = await api.create({ ...pair, signal: controller.signal, monitor(monitor) {
+          monitor.addEventListener("downloadprogress", event => {
+            const loaded = (event as ProgressEvent).loaded;
+            if (Number.isFinite(loaded)) label.textContent = t("nativeProgress", String(Math.round(loaded * 100)));
+          });
+        } });
+        if (controller.signal.aborted) translator.destroy?.();
+        else resolve(translator);
+      } catch {
+        if (!controller.signal.aborted) reject(new Error(t("nativePackFailed")));
+      } finally { clean(); }
     });
     panel.append(label, download, cancel);
     document.documentElement.append(panel);
-    signal?.addEventListener("abort", abort, { once: true });
-    if (signal?.aborted) abort();
+    signal.addEventListener("abort", abort, { once: true });
+    if (signal.aborted) abort();
   });
 }
 
-export async function nativeTranslate(text: string, target: string, hint = "", signal?: AbortSignal): Promise<string> {
-  const api = (globalThis as unknown as { Translator?: NativeApi }).Translator;
-  if (!api) throw new Error(t("nativeUnavailable"));
+async function createPair(api: NativeApi, pair: LanguagePair, signal: AbortSignal): Promise<BrowserTranslator> {
+  let state: string;
+  try { state = await api.availability(pair); }
+  catch { throw new UnsupportedPair(pair); }
+  signal.throwIfAborted();
+  if (state === "unavailable") throw new UnsupportedPair(pair);
+  if (state === "available") {
+    try { return await api.create(pair); }
+    catch (error) {
+      if ((error as Error)?.name !== "NotAllowedError") throw new Error(t("nativePackFailed"));
+    }
+  }
+  return installPack(api, pair, signal);
+}
+
+function evictIdle(): void {
+  for (const [key, entry] of ready) {
+    if (ready.size <= MAX_PAIRS) return;
+    if (entry.users || !entry.translator) continue;
+    ready.delete(key);
+    entry.translator.destroy?.();
+  }
+}
+
+function acquire(api: NativeApi, pair: LanguagePair, key: string): SharedPair {
+  let entry = ready.get(key);
+  if (!entry) {
+    const controller = new AbortController();
+    const created: SharedPair = { controller, users: 0, promise: createPair(api, pair, controller.signal) };
+    created.promise.then(translator => {
+      if (ready.get(key) === created) created.translator = translator;
+      else translator.destroy?.();
+    }, () => {
+      if (ready.get(key) === created) ready.delete(key);
+    });
+    entry = created;
+  }
+  ready.delete(key);
+  ready.set(key, entry);
+  entry.users++;
+  return entry;
+}
+
+/** Stop waiting immediately while other consumers can keep using the same pair. */
+function waitForPair(entry: SharedPair, signal?: AbortSignal): Promise<BrowserTranslator> {
+  if (!signal) return entry.promise;
+  signal.throwIfAborted();
+  return new Promise((resolve, reject) => {
+    const abort = () => reject(signal.reason);
+    signal.addEventListener("abort", abort, { once: true });
+    entry.promise.then(resolve, reject).finally(() => signal.removeEventListener("abort", abort));
+  });
+}
+
+export async function nativeTranslate(text: string, target: string, hint = "", signal?: AbortSignal,
+    unavailable?: Set<string>): Promise<string> {
+  signal?.throwIfAborted();
+  const api = apiForBrowser();
   const source = languageTag(await sourceLanguage(text, hint));
+  signal?.throwIfAborted();
   const dest = languageTag(target);
   if (!source || !dest) throw new Error(t("nativePairUnavailable"));
-  if (source === dest || (source.split("-")[0] === dest.split("-")[0] && !source.startsWith("zh"))) return text;
+  if (source === dest) return text;
   const pair = { sourceLanguage: source, targetLanguage: dest };
-  const key = JSON.stringify(pair);
-  let promise = ready.get(key);
-  if (!promise) {
-    promise = (async () => {
-      const state = await api.availability(pair);
-      if (state === "unavailable") throw new Error(t("nativePairUnavailable"));
-      signal?.throwIfAborted();
-      return state === "available" ? api.create(pair) : installPack(api, pair, signal);
-    })();
-    ready.set(key, promise);
-    promise.catch(() => ready.delete(key));
+  const key = source + ":" + dest;
+  if (unavailable?.has(key)) throw new UnsupportedPair(pair);
+  const entry = acquire(api, pair, key);
+  try {
+    const translator = await waitForPair(entry, signal);
+    return await translatePassage(text, 2000, part => translator.translate(part, { signal }), signal);
+  } catch (error) {
+    if (error instanceof UnsupportedPair) unavailable?.add(key);
+    throw error;
+  } finally {
+    entry.users--;
+    if (!entry.users && !entry.translator && ready.get(key) === entry) {
+      ready.delete(key);
+      entry.controller.abort();
+    }
+    evictIdle();
   }
-  const translator = await promise;
-  signal?.throwIfAborted();
-  return translatePassage(text, 2000, part => translator.translate(part, { signal }), signal);
 }
