@@ -105,3 +105,33 @@ it("finds the next cue without copying a long cue list", () => {
   expect(reads).toBeLessThan(20);
   expect(upcoming([{ startTime: 20 }] as unknown as TextTrackCueList, 10)).toBeUndefined();
 });
+
+it("skips target-language DOM captions and avoids duplicated original lines", async () => {
+  const { caption, overlay } = setup();
+  caption.textContent = "你喜欢读书吗？";
+  player.toggle("简体中文");
+  expect(translateText).not.toHaveBeenCalled();
+  expect(overlay().hidden).toBe(true);
+  vi.mocked(translateText).mockResolvedValue("Lens");
+  caption.textContent = "Lens";
+  await vi.waitFor(() => expect(translateText).toHaveBeenCalledTimes(1));
+  expect(overlay().hidden).toBe(true);
+});
+
+it("keeps an already-translated hidden track readable without a model call", () => {
+  const cue = { startTime: 0, endTime: 3, text: "可以看见这行字幕。" };
+  const track = Object.assign(new EventTarget(), { mode: "hidden", kind: "subtitles", language: "zh", cues: [cue], activeCues: [cue] });
+  const { overlay } = setup([track as unknown as TextTrack]);
+  player.toggle("简体中文");
+  expect(translateText).not.toHaveBeenCalled();
+  expect(overlay().textContent).toBe(cue.text);
+});
+
+it.each([401, 402, 403, 404, 429])("stops sending cues after a blocking provider response (%i)", async status => {
+  const { caption, overlay } = setup();
+  vi.mocked(translateText).mockRejectedValueOnce(Object.assign(new Error("Service issue"), { status }));
+  caption.textContent = "First line";
+  player.toggle();
+  await vi.waitFor(() => expect(player.active).toBe(false));
+  expect(overlay()).toBeNull();
+});

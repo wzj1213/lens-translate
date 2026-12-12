@@ -6,11 +6,15 @@ export async function captions({ browser, command, requests }) {
   // This route is fulfilled entirely in process. No YouTube account or traffic.
   await page.route("https://www.youtube.com/**", route => route.fulfill({
     contentType: "text/html",
-    body: '<video hidden></video><div class="html5-video-player" style="position:relative;width:720px;height:410px">' +
+    body: '<p>Article next to the video.</p><video hidden></video><div class="html5-video-player" style="position:relative;width:720px;height:410px">' +
       '<video id="playing" muted></video><span class="ytp-caption-segment">Slow response</span></div>',
   }));
   await page.goto("https://www.youtube.com/watch?v=fixture");
   await until(async () => (await command(page, "GET_STATUS")).ok);
+  await command(page, "TRANSLATE_PAGE");
+  await until(async () => !(await command(page, "GET_STATUS")).busy);
+  assert.deepEqual(requests.flatMap(row => row.payload.items.map(item => item.text)), ["Article next to the video."]);
+  assert.equal(await page.locator(".html5-video-player [data-lens]").count(), 0);
   const toggle = () => command(page, "TOGGLE_CAPTIONS");
   const overlay = page.locator(".lens-captions");
   const waitFor = text => page.waitForFunction(value => document.querySelector(".lens-captions")?.textContent === value, text);
@@ -23,6 +27,9 @@ export async function captions({ browser, command, requests }) {
     document.querySelector(".ytp-caption-segment").textContent = "After seek";
   });
   await waitFor("OK After seek");
+  await page.locator(".ytp-caption-segment").evaluate(node => { node.textContent = "已经是中文了。"; });
+  await overlay.waitFor({ state: "hidden" });
+  assert.ok(!requests.some(request => request.text.includes("已经是中文了")));
   assert.equal((await toggle()).captions, false);
   await page.evaluate(async () => {
     document.querySelector(".ytp-caption-segment").textContent = "";

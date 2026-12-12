@@ -1,11 +1,8 @@
+import { isYouTubeVideo } from "@shared/video";
+import { shouldSkipTranslation } from "@shared/langDetect";
 import { t } from "@shared/i18n";
 import { translateText } from "@shared/translateText";
 import { showToast } from "@content/toast";
-
-export function isYouTubeVideo(url: URL): boolean {
-  return /^(?:www\.|m\.)?youtube\.com$/.test(url.hostname) &&
-    (url.pathname === "/watch" || url.pathname.startsWith("/shorts/"));
-}
 
 function videoId(): string {
   const url = new URL(location.href);
@@ -51,6 +48,7 @@ function visibleCaption(player: HTMLElement): string {
   const pieces: string[] = [];
   for (const span of player.querySelectorAll<HTMLElement>(".ytp-caption-segment")) {
     if (span.closest('[hidden],[aria-hidden="true"]')) continue;
+    if (span.checkVisibility && !span.checkVisibility({ checkVisibilityCSS: true, checkOpacity: true })) continue;
     const style = getComputedStyle(span);
     if (style.visibility === "hidden" || style.display === "none") continue;
     const value = span.textContent?.trim();
@@ -61,6 +59,7 @@ function visibleCaption(player: HTMLElement): string {
 
 export class CaptionTranslator {
   private stopPlayback?: () => void;
+  private skipTarget = "";
   get active(): boolean { return Boolean(this.stopPlayback); }
 
   stop(): void {
@@ -69,10 +68,11 @@ export class CaptionTranslator {
     cancel?.();
   }
 
-  toggle(): boolean {
+  toggle(skipTarget = ""): boolean {
     if (this.active) { this.stop(); return false; }
     const video = activeVideo();
     if (!video || !isYouTubeVideo(new URL(location.href))) throw new Error(t("captionsVideoOnly"));
+    this.skipTarget = skipTarget;
     this.attach(video);
     showToast(t("captionsOn"), "info", 3000);
     return true;
@@ -97,8 +97,9 @@ export class CaptionTranslator {
     let failed = "", stalledPreview = "", lastWarning = 0, disposed = false;
 
     const paint = () => {
-      const translated = cache.get(current);
-      const text = translated ? (source ? source + "\n" : "") + translated : "";
+      const output = cache.get(current);
+      const translated = output === current && !source ? "" : output;
+      const text = translated ? (source && source !== translated ? source + "\n" : "") + translated : "";
       if (overlay.textContent !== text) overlay.textContent = text;
       overlay.hidden = !translated;
     };
@@ -106,8 +107,17 @@ export class CaptionTranslator {
       for (const controller of pending.values()) controller.abort();
       pending.clear();
     };
+    const remember = (text: string, output: string) => {
+      if (cache.size >= 400) cache.delete(cache.keys().next().value!);
+      cache.set(text, output);
+      if (current === text) paint();
+    };
     const request = (text: string, lang: string, preview = false) => {
       if (!text || cache.has(text) || pending.has(text) || failed === text || (preview && text === stalledPreview)) return;
+      if (this.skipTarget && shouldSkipTranslation(text, this.skipTarget, lang)) {
+        remember(text, text);
+        return;
+      }
       if (pending.size >= 2) {
         if (preview) return;
         const oldest = pending.keys().next().value!;
@@ -118,16 +128,13 @@ export class CaptionTranslator {
       pending.set(text, controller);
       void translateText(text, { sourceHint: lang, signal: controller.signal }).then(output => {
         if (controller.signal.aborted || disposed) return;
-        if (cache.size >= 400) cache.delete(cache.keys().next().value!);
-        cache.set(text, output);
-        if (current === text) paint();
+        remember(text, output);
       }).catch(error => {
         if (controller.signal.aborted || disposed) return;
-        if (current !== text) { stalledPreview = text; return; }
-        if (error?.name === "AbortError" || [t("nativePackFailed"), t("nativeUnavailable"),
-          t("nativePairUnavailable"), t("toastNeedConfig")].includes(error?.message)) {
-          this.stop();
-        }
+        const blocking = error?.name === "AbortError" || [401, 402, 403, 404, 405, 429].includes(error?.status) ||
+          [t("nativePackFailed"), t("nativeUnavailable"), t("nativePairUnavailable"), t("toastNeedConfig")].includes(error?.message);
+        if (blocking) this.stop();
+        else if (current !== text) { stalledPreview = text; return; }
         // Do not repeatedly request a failing cue on every timeupdate.
         failed = text;
         if (!lastWarning || Date.now() - lastWarning >= 8000) {

@@ -35,7 +35,7 @@ export async function translateText(text: string, options: TextRequest = {}): Pr
     port.onMessage.addListener((message: SelectionOutbound) => {
       if (message.type === "DELTA") options.onDelta?.(message.chunk);
       if (message.type === "DONE") { resolve(message.translated); cleanup(); }
-      if (message.type === "ERROR") { reject(new Error(message.message)); cleanup(); }
+      if (message.type === "ERROR") { reject(Object.assign(new Error(message.message), { status: message.status })); cleanup(); }
     });
     signal?.addEventListener("abort", abort, { once: true });
     port.postMessage({ type: "TRANSLATE", text, targetLang: target, sentence });

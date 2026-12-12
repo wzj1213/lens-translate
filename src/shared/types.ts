@@ -205,7 +205,7 @@ export type SelectionInbound = { type: "TRANSLATE"; text: string; targetLang?: s
 export type SelectionOutbound =
   | { type: "DELTA"; chunk: string }
   | { type: "DONE"; translated: string; fromCache: boolean }
-  | { type: "ERROR"; message: string };
+  | { type: "ERROR"; message: string; status?: number };
 
 // --- Port (session) protocol ---
 

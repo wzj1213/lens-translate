@@ -287,6 +287,7 @@ async function runSelection(
     send({ type: "DONE", translated, fromCache: false });
   } catch (error) {
     if (signal.aborted) return;
-    send({ type: "ERROR", message: pageFailure(error) });
+    const status = (error as { status?: number })?.status;
+    send({ type: "ERROR", message: pageFailure(error), status: typeof status === "number" ? status : undefined });
   }
 }

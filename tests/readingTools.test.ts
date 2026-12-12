@@ -3,7 +3,7 @@ import { buildSingleMessages } from "@shared/prompt";
 import { createCacheKey } from "@shared/cacheKey";
 import { nativeTranslate, sourceLanguage } from "@shared/nativeTranslator";
 import { profileFor } from "@features/translate/content/siteProfile";
-import { isYouTubeVideo } from "@features/translate/content/captions";
+import { isYouTubeVideo } from "@shared/video";
 import { recognizedText } from "../src/reader/ocr";
 import { paragraphs } from "../src/reader/pdf";
 

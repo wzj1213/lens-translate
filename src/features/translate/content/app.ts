@@ -235,7 +235,7 @@ export class TranslatorApp {
         void this.toggleDisplayMode();
         return {};
       case "TOGGLE_CAPTIONS":
-        return { captions: this.captions.toggle() };
+        return { captions: this.captions.toggle(this.settings?.sourceSkip ? this.settings.targetLang : "") };
       case "TRANSLATE_INPUT":
         void translateFocusedInput();
         return {};

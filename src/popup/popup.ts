@@ -1,3 +1,4 @@
+import { isYouTubeVideo } from "@shared/video";
 import { applyDocTheme } from "@shared/theme";
 import { TARGET_LANGUAGES } from "@shared/constants";
 import { applyI18n, t } from "@shared/i18n";
@@ -93,8 +94,8 @@ function render(): void {
   byId("openReader").classList.toggle("primary", isPdf);
   byId("openReader").textContent = t(isPdf ? "readThisPdf" : "openReader");
   byId("toggleBubble").toggleAttribute("disabled", saving);
-  byId("captions").hidden = !/^(?:www\.|m\.)?youtube\.com$/.test(host) ||
-    !/^\/(?:watch(?:$|\?)|shorts\/)/.test((tab?.url || "").replace(/^https?:\/\/[^/]+/, ""));
+  byId("captions").hidden = !host || !isYouTubeVideo(new URL(tab!.url!));
+  byId("captions").toggleAttribute("disabled", saving || !isReady());
   const auto = host ? isAutoOnFor(settings, host) : settings.autoTranslateEnabled;
   setSwitch(byId("toggleAuto"), auto);
   byId("autoScope").textContent = host || t("thisSite");
