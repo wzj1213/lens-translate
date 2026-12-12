@@ -60,7 +60,8 @@ const COMPACT_MAX_LEN = 24;
 const NAV_MAX_LEN = 40;
 
 const MIN_LEN = 2;
-const MAX_LEN = 2000;
+// A single container can hold a full article. The engine splits long prose.
+const MAX_LEN = 128 * 1024;
 
 /**
  * Page chrome: nav bars, sidebars, tables of contents, toolbars, buttons.

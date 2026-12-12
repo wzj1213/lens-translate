@@ -1,3 +1,4 @@
+import { translatePassage } from "./passage";
 import { bcp47For } from "./constants";
 import { t } from "./i18n";
 
@@ -90,5 +91,5 @@ export async function nativeTranslate(text: string, target: string, hint = "", s
   }
   const translator = await promise;
   signal?.throwIfAborted();
-  return translator.translate(text, { signal });
+  return translatePassage(text, 2000, part => translator.translate(part, { signal }), signal);
 }

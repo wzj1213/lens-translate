@@ -11,6 +11,7 @@ export interface CacheKeyInput {
   targetLang: string;
   glossary?: string;
   context?: string;
+  multiline?: boolean;
 }
 
 /**
@@ -37,7 +38,7 @@ export async function createCacheKey(input: CacheKeyInput, text: string): Promis
       normalizeEndpoint(input.endpoint, input.protocol),
       String(input.model || "").trim(),
       String(input.targetLang || "").trim(),
-      normalizeText(text),
+      input.multiline ? text.trim() : normalizeText(text),
     ].join("\n") + glossaryPart(input.glossary) + (input.context ? "\nc:" + input.context : "");
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(material));
   return CACHE_PREFIX + toHex(new Uint8Array(digest));

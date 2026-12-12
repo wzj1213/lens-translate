@@ -1,3 +1,4 @@
+import { splitPassage } from "@shared/passage";
 import { packBatches } from "@shared/batch";
 import { createCacheKey } from "@shared/cacheKey";
 import { t } from "@shared/i18n";
@@ -15,6 +16,13 @@ const MAX_ATTEMPTS = 3;
 const documentGuides = new Map<string, DocumentGuide>();
 /** Size of the carved first batch — small so the first visible paragraphs paint fast. */
 const FIRST_PAINT_ITEMS = 3;
+
+interface Group {
+  id: string;
+  results: string[];
+  remaining: number;
+  failed: boolean;
+}
 
 interface PendingItem {
   id: string;
@@ -42,6 +50,7 @@ export class TranslationSession {
   private total = 0;
   private completed = 0;
   private failed = 0;
+  private readonly parts = new Map<string, { group: Group; index: number; separator: string }>();
   private readonly timers = new Set<ReturnType<typeof setTimeout>>();
   private readonly controllers = new Set<AbortController>();
   /** cacheKey -> item currently queued or in flight, so later waves can share it. */
@@ -157,6 +166,7 @@ export class TranslationSession {
     for (const timer of this.timers) clearTimeout(timer);
     this.timers.clear();
     this.inflight.clear();
+    this.parts.clear();
     this.buffered = [];
     this.queue = [];
     if (!this.finished) {
@@ -180,9 +190,17 @@ export class TranslationSession {
     // `await createCacheKey` per segment — a measurable stall before the first
     // request could even be queued on large pages (hundreds of SHA-256 + await
     // hops). crypto.subtle.digest is async, so Promise.all overlaps them.
-    const normalized = segments
-      .map((segment) => ({ id: segment.id, text: normalizeText(segment.text) }))
-      .filter((segment) => segment.text);
+    const normalized = segments.flatMap(segment => {
+      const text = normalizeText(segment.text);
+      const pieces = splitPassage(text, Math.min(4000, settings.batchMaxChars));
+      if (pieces.length === 1) return [{ id: segment.id, text }];
+      const group: Group = { id: segment.id, results: [], remaining: pieces.length, failed: false };
+      return pieces.map(({ text, separator }, index) => {
+        const id = createId("part");
+        this.parts.set(id, { group, index, separator });
+        return { id, text };
+      });
+    });
     const keys = await Promise.all(normalized.map((segment) => createCacheKey(keyInput, segment.text)));
     if (this.cancelled) return;
 
@@ -391,15 +409,34 @@ export class TranslationSession {
   }
 
   private postResults(items: TranslatedItem[], fromCache: boolean): void {
-    if (!items.length) return;
-    this.completed += items.length;
-    this.post({ type: "TRANSLATION_RESULT", items, fromCache });
+    const complete: TranslatedItem[] = [];
+    for (const item of items) {
+      const part = this.parts.get(item.id);
+      if (!part) { complete.push(item); continue; }
+      this.parts.delete(item.id);
+      const { group, index, separator } = part;
+      group.results[index] = item.translated.trim() + separator;
+      if (--group.remaining === 0 && !group.failed) {
+        complete.push({ id: group.id, translated: group.results.join("") });
+      }
+    }
+    if (!complete.length) return;
+    this.completed += complete.length;
+    this.post({ type: "TRANSLATION_RESULT", items: complete, fromCache });
   }
 
   private postFailed(ids: string[], message: string): void {
-    if (!ids.length) return;
-    this.failed += ids.length;
-    this.post({ type: "TRANSLATION_ERROR", ids, message });
+    const errors: string[] = [];
+    for (const id of ids) {
+      const part = this.parts.get(id);
+      if (!part) { errors.push(id); continue; }
+      this.parts.delete(id);
+      if (!part.group.failed) errors.push(part.group.id);
+      part.group.failed = true;
+    }
+    if (!errors.length) return;
+    this.failed += errors.length;
+    this.post({ type: "TRANSLATION_ERROR", ids: errors, message });
   }
 
   private postProgress(): void {

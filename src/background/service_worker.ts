@@ -1,3 +1,4 @@
+import { translatePassage } from "@shared/passage";
 import { openImage } from "./imageMenu";
 import { createCacheKey } from "@shared/cacheKey";
 import { normalizeEndpoint, validateEndpointUrl } from "@shared/endpoint";
@@ -207,7 +208,7 @@ async function runSelection(
   };
   try {
     const settings = await loadSettings();
-    const text = normalizeText(request.text);
+    const text = String(request.text ?? "").replace(/\r\n?/g, "\n").trim();
     if (request.targetLang) settings.targetLang = String(request.targetLang).slice(0, 80);
     if (request.sentence) context = { ...context, sentence: normalizeText(String(request.sentence)).slice(0, 650) };
     if (settings.engine !== "model" || !settings.endpoint || !settings.model) throw new Error(t("toastNeedConfig"));
@@ -220,7 +221,8 @@ async function runSelection(
       model: settings.model,
       targetLang: settings.targetLang,
       glossary: settings.glossary,
-      context: JSON.stringify(context),
+      context: JSON.stringify({ ...context, task: "text" }),
+      multiline: true,
     };
     const cacheKey = await createCacheKey(keyInput, text);
 
@@ -233,13 +235,9 @@ async function runSelection(
       }
     }
 
-    const translated = await requestTranslationStream(
-      text,
-      settings,
-      signal,
-      (chunk) => send({ type: "DELTA", chunk }),
-      context,
-    );
+    const delta = (chunk: string) => { if (!signal.aborted) send({ type: "DELTA", chunk }); };
+    const translated = await translatePassage(text, Math.min(4000, settings.batchMaxChars),
+      part => requestTranslationStream(part, settings, signal, delta, context), signal, delta);
     if (!translated) throw new Error(t("toastFailed"));
 
     if (settings.cacheEnabled) {

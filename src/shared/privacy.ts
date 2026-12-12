@@ -5,6 +5,12 @@ const EMAIL = /[\w.!#$%&'*+/=?^{}|~-]{1,64}@[\w.-]{1,253}\.[A-Za-z]{2,63}/g;
 const PHONE = /(?<![\w])(?:\+?\d{1,3}[-. ]?)?(?:\(\d{2,4}\)|\d{2,4})[-. ]?\d{3,4}[-. ]?\d{4}(?![\w])/g;
 const PLACEHOLDER = /__LENS_[a-f0-9]{32}_\d+__/g;
 
+export function contactRanges(text: string): { start: number; end: number }[] {
+  return [...text.matchAll(EMAIL), ...text.matchAll(PHONE)]
+    .map(match => ({ start: match.index!, end: match.index! + match[0].length }))
+    .sort((a, b) => a.start - b.start);
+}
+
 export function protectMessages(messages: ChatMessage[], enabled: boolean) {
   const tokens = new Map<string, string>();
   const originals = new Map<string, string>();

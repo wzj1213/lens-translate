@@ -13,7 +13,7 @@ const items = [
 function setup(answer: (rows: Segment[], index: number) => Response) {
   const calls: Segment[][] = [];
   const messages: PortOutbound[] = [];
-  const settings = { endpoint: "https://model.test", cacheEnabled: false, maxConcurrency: 1 };
+  const settings = { endpoint: "https://model.test", cacheEnabled: false, maxConcurrency: 1, batchMaxChars: 1000 };
   vi.stubGlobal("chrome", { storage: { local: { get: async () => ({ lensSettings: settings }) } } });
   vi.stubGlobal("fetch", async (_url: string, init: RequestInit) => {
     const { items } = JSON.parse(JSON.parse(String(init.body)).messages.at(-1).content);
@@ -73,4 +73,23 @@ it("fails explicitly when preparing a job throws", async () => {
     expect(calls).toHaveLength(0);
     expect(messages.at(-1)?.type).toBe("FATAL_ERROR");
   } finally { vi.restoreAllMocks(); }
+});
+
+it("assembles repeated chunks into a single result in source order", async () => {
+  const { calls, messages, session } = setup(reply);
+  const a = "A".repeat(870) + ".";
+  const b = "B".repeat(810) + "!";
+  await session.start([{ id: "article", text: a + " " + b + " " + a }]);
+  await vi.waitFor(() => expect(messages.at(-1)).toEqual({ type: "SESSION_COMPLETE", total: 1, completed: 1, failed: 0 }));
+  expect(calls.map(rows => rows.map(r => r.text))).toEqual([[a], [b]]);
+  const results = messages.flatMap(m => m.type === "TRANSLATION_RESULT" ? m.items : []);
+  expect(results).toEqual([{ id: "article", translated: "OK " + a + " OK " + b + " OK " + a }]);
+});
+
+it("does not paint a partial paragraph or leak chunk IDs on a failing request", async () => {
+  const { messages, session } = setup((rows, index) => index === 1 ? reply(rows) : new Response("Oops", { status: 403 }));
+  await session.start([{ id: "article", text: "A".repeat(850) + ". " + "B".repeat(850) }]);
+  await vi.waitFor(() => expect(messages.at(-1)).toEqual({ type: "SESSION_COMPLETE", total: 1, completed: 0, failed: 1 }));
+  expect(messages.filter(m => m.type === "TRANSLATION_RESULT")).toEqual([]);
+  expect(messages.flatMap(m => m.type === "TRANSLATION_ERROR" ? m.ids : [])).toEqual(["article"]);
 });
