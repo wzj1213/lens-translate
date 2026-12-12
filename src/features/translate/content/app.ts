@@ -9,7 +9,7 @@ import { FloatingBubble } from "@features/translate/content/bubble";
 import { CaptionTranslator } from "./captions";
 import { HoverTranslator } from "./hover";
 import { cancelDrafts, inputUndoKey, undoInput, translateFocusedInput } from "@features/translate/content/inputBox";
-import { isVisible, paragraphText, resetScanCaches, setTranslateUiText, shouldSkipElement, type ParaUnit } from "@features/translate/content/paragraphGrouper";
+import { isVisible, languageHint, paragraphText, resetScanCaches, setTranslateUiText, shouldSkipElement, type ParaUnit } from "@features/translate/content/paragraphGrouper";
 import { Renderer } from "@features/translate/content/render";
 import { SelectionTranslator } from "@features/translate/content/selection";
 import { NativePageSession } from "./nativeSession";
@@ -27,8 +27,6 @@ const MAX_RESUBMITS = 2;
  * per-wave submit notice), "auto" is the scroll-driven observer.
  */
 type SubmitMode = "manual" | "sweep" | "auto";
-
-const languageHint = (unit: ParaUnit) => unit.block.closest("[lang]")?.getAttribute("lang") || document.documentElement.lang;
 
 const isUserInitiated = (mode: SubmitMode): boolean => mode !== "auto";
 
@@ -275,7 +273,7 @@ export class TranslatorApp {
     this.sample = "";
     this.waveOffset = 0;
     this.remaining = collectPrioritized({
-      accept: unit => !settings.sourceSkip || !shouldSkipTranslation(unit.text, settings.targetLang, languageHint(unit)),
+      accept: unit => !settings.sourceSkip || !shouldSkipTranslation(unit.text, settings.targetLang, languageHint(unit.block)),
     });
     if (!this.continueSweep("manual")) showToast(this.text("toastNoText"), "info", 2600);
   }
@@ -303,7 +301,7 @@ export class TranslatorApp {
       if (mode !== "auto" && (unit.nodes.some(node => !unit.block.contains(node) || !node.parentElement ||
           shouldSkipElement(node.parentElement) || !isVisible(node.parentElement)) ||
           paragraphText(unit.nodes) !== unit.text)) continue;
-      if (mode === "auto" && settings.sourceSkip && shouldSkipTranslation(unit.text, settings.targetLang, languageHint(unit))) continue;
+      if (mode === "auto" && settings.sourceSkip && shouldSkipTranslation(unit.text, settings.targetLang, languageHint(unit.block))) continue;
       fresh.push(unit);
     }
     if (!fresh.length) return false;
@@ -311,7 +309,7 @@ export class TranslatorApp {
     const segments: Segment[] = fresh.map((unit) => {
       const id = createId("seg");
       this.renderer.register(id, unit);
-      return { id, text: unit.text, sourceHint: settings.engine === "chrome" ? languageHint(unit) : undefined };
+      return { id, text: unit.text, sourceHint: settings.engine === "chrome" ? languageHint(unit.block) : undefined };
     });
 
     this.submit(segments, mode);

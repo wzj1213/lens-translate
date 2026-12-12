@@ -130,6 +130,14 @@ function ancestor(el: Element): Element | null {
   return root instanceof ShadowRoot ? root.host : null;
 }
 
+/** Inherited HTML language crosses open shadow boundaries, closest() does not. */
+export function languageHint(block: Element): string {
+  for (let node: Element | null = block; node; node = ancestor(node)) {
+    if (node.hasAttribute("lang")) return node.getAttribute("lang") ?? "";
+  }
+  return "";
+}
+
 export function shouldSkipElement(el: Element | null): boolean {
   if (el && !inReadingArea(el)) return true;
   let explicitTranslate = false;
@@ -231,7 +239,7 @@ export function nearestBlock(node: Text): HTMLElement | null {
     if (BLOCK_TAGS.has(el.tagName)) return el;
     const style = getStyle(el);
     if (style && BLOCK_DISPLAYS.has(style.display)) return el;
-    if (el.tagName === "BODY") return el;
+    if (el.parentNode instanceof ShadowRoot) return el;
     el = el.parentElement;
   }
   return null;
@@ -326,7 +334,7 @@ export function toUnit(block: HTMLElement, nodes: Text[]): ParaUnit | null {
   return { block, nodes, text, renderMode: renderModeFor(block, text, chrome) };
 }
 
-function openShadowRoots(root: ParentNode): ShadowRoot[] {
+export function openShadowRoots(root: ParentNode): ShadowRoot[] {
   const out: ShadowRoot[] = [];
   if (root instanceof Element && root.shadowRoot) {
     out.push(root.shadowRoot, ...openShadowRoots(root.shadowRoot));
@@ -347,12 +355,13 @@ function openShadowRoots(root: ParentNode): ShadowRoot[] {
 }
 
 /** Collect translation units from a root and its open shadow roots. */
-export function collectUnits(root: ParentNode = document.body): ParaUnit[] {
+export function collectUnits(root: ParentNode = document.body, onShadow?: (root: ShadowRoot) => void): ParaUnit[] {
   if (!root) return [];
   resetScanCaches();
   const roots: ParentNode[] = [root, ...openShadowRoots(root)];
   const units: ParaUnit[] = [];
   for (const r of roots) {
+    if (r instanceof ShadowRoot) onShadow?.(r);
     for (const [block, nodes] of groupParagraphs(r)) {
       const unit = toUnit(block, nodes);
       if (unit) units.push(unit);
@@ -366,20 +375,29 @@ export function collectUnits(root: ParentNode = document.body): ParaUnit[] {
  * Used for scroll/mutation passes: re-walking `document.body` every time is the
  * single most expensive thing auto-translate does on a long page.
  */
-export function collectUnitsIn(roots: Element[]): ParaUnit[] {
+export function collectUnitsIn(roots: Element[], onShadow?: (root: ShadowRoot) => void): ParaUnit[] {
   resetScanCaches();
   const units: ParaUnit[] = [];
   const seen = new Set<HTMLElement>();
-  for (const root of roots) {
+  const requested = new Set(roots);
+  scans: for (const root of requested) {
     if (!root.isConnected) continue;
-    for (const scope of [root as ParentNode, ...openShadowRoots(root)]) {
+    // A ready card and all its children often arrive in one callback.
+    // Walk the outermost tree once, regardless of notification order.
+    if (requested.size > 1) {
+      for (let parent = ancestor(root); parent; parent = ancestor(parent)) {
+        if (requested.has(parent)) continue scans;
+      }
+    }
+    for (const scope of [root, ...openShadowRoots(root)]) {
+      if (scope instanceof ShadowRoot) onShadow?.(scope);
       for (const [block, nodes] of groupParagraphs(scope)) {
         if (seen.has(block)) continue;
         seen.add(block);
         // The owning block can extend past the scanned root (a text node added
         // into the middle of an existing paragraph). Re-group from the block so
         // the paragraph is translated whole instead of as a fragment.
-        const contained = (scope as unknown as Node).contains?.(block) ?? false;
+        const contained = scope.contains(block);
         const full = contained ? nodes : (groupParagraphs(block).get(block) ?? nodes);
         const unit = toUnit(block, full);
         if (unit) units.push(unit);

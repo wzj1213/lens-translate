@@ -94,3 +94,27 @@ it("starts watching paragraphs only when their container becomes readable", asyn
   await vi.advanceTimersByTimeAsync(100);
   expect(sent).toEqual([["Show after opening."]]);
 });
+
+it("observes late text in empty, nested open components and unobserves removed descendants", async () => {
+  const panel = document.createElement("section");
+  const host = document.createElement("div");
+  panel.append(host);
+  const root = host.attachShadow({ mode: "open" });
+  const child = document.createElement("div");
+  root.append(child);
+  const nested = child.attachShadow({ mode: "open" });
+  document.body.append(panel);
+  await vi.advanceTimersByTimeAsync(550);
+  nested.innerHTML = "<span>Late arrival.</span><p>Next sentence.</p>";
+  await vi.advanceTimersByTimeAsync(550);
+  const p = nested.querySelector("p")!;
+  const span = nested.querySelector("span")!;
+  expect(io.nodes.has(p)).toBe(true);
+  expect(io.nodes.has(span)).toBe(true);
+  io.enter(span);
+  await vi.advanceTimersByTimeAsync(80);
+  expect(sent).toEqual([["Late arrival."]]);
+  panel.remove();
+  await vi.advanceTimersByTimeAsync(80);
+  expect(io.nodes.has(p)).toBe(false);
+});

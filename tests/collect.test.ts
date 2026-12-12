@@ -1,6 +1,6 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { collectPrioritized } from "@features/translate/content/collect";
-import { collectUnits } from "@features/translate/content/paragraphGrouper";
+import { collectUnits, collectUnitsIn } from "@features/translate/content/paragraphGrouper";
 import { shouldSkipTranslation } from "@shared/langDetect";
 
 afterEach(() => {
@@ -57,4 +57,15 @@ it("does not read collapsed sections, inactive dialogs, SVG labels or content-vi
   expect(collectUnits().map(unit => unit.text)).toEqual(["Summary"]);
   document.querySelector("details")!.open = true;
   expect(collectUnits().map(unit => unit.text)).toEqual(["Summary", "Private details."]);
+});
+
+it("visits each open component once when a notification includes a whole card and its children", () => {
+  document.body.innerHTML = "<article>Outer text.<div></div></article>";
+  const host = document.querySelector("div")!;
+  const root = host.attachShadow({ mode: "open" });
+  root.innerHTML = "<p>Nested text.</p>";
+  const visit = vi.fn();
+  const units = collectUnitsIn([root.querySelector("p")!, host, host.parentElement!, host], visit);
+  expect(units.map(unit => unit.text)).toEqual(["Outer text.", "Nested text."]);
+  expect(visit).toHaveBeenCalledTimes(1);
 });

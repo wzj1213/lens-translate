@@ -301,3 +301,21 @@ describe("Renderer on live pages", () => {
     expect(second.textContent).toContain("第二行");
   });
 });
+
+it("releases detached components beneath wrappers, including nested shadow roots", async () => {
+  const wrapper = setBody("<section id='b' lang='fr'><div></div></section>");
+  const first = wrapper.firstElementChild!.attachShadow({ mode: "open" });
+  first.innerHTML = "<div></div>";
+  const second = first.firstElementChild!.attachShadow({ mode: "open" });
+  second.innerHTML = "<p>Merci bien.</p>";
+  const p = second.querySelector("p")!;
+  const r = new Renderer();
+  r.register("fr", unitOf(p, "Merci bien."));
+  expect(r.unresolvedSegments()[0].sourceHint).toBe("fr");
+  r.setDisplayMode("replace");
+  r.applyTranslation("fr", "Thank you.");
+  wrapper.remove();
+  await Promise.resolve();
+  expect(r.size).toBe(0);
+  expect(second.innerHTML).toBe("<p>Merci bien.</p>");
+});

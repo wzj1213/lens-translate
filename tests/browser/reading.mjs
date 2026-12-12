@@ -140,3 +140,22 @@ export async function contrast({ article, command, set, requests }) {
   assert.equal(await host.evaluate(el => el.shadowRoot.adoptedStyleSheets.length), 1);
   assert.equal(await host.locator("p").first().innerText(), "Evening reading.");
 }
+
+export async function components({ article, command, set }) {
+  const page = await article('<section><div id="host"></div></section>');
+  const host = page.locator("#host");
+  await host.evaluate(el => {
+    const child = document.createElement("div");
+    child.attachShadow({ mode: "open" });
+    el.attachShadow({ mode: "open" }).append(child);
+  });
+  await set({ autoTranslateEnabled: true, displayMode: "replace" });
+  await until(async () => (await command(page, "GET_STATUS")).auto);
+  await host.evaluate(el => {
+    el.shadowRoot.firstChild.shadowRoot.innerHTML = "<span>Appeared after loading.</span>";
+  });
+  await host.locator(translation).waitFor();
+  assert.equal(await host.locator(translation).innerText(), "OK Appeared after loading.");
+  await page.locator("section").evaluate(el => { el.remove(); });
+  await until(async () => (await command(page, "GET_STATUS")).translated === 0);
+}

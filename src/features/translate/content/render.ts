@@ -3,7 +3,7 @@ import { bcp47For } from "@shared/constants";
 import { t } from "@shared/i18n";
 import type { DisplayMode, Segment } from "@shared/types";
 import { normalizeText } from "@shared/util";
-import { nearestBlock, shouldSkipElement, type ParaUnit, type RenderMode } from "./paragraphGrouper";
+import { languageHint, nearestBlock, openShadowRoots, shouldSkipElement, type ParaUnit, type RenderMode } from "./paragraphGrouper";
 
 interface AttributeEdit {
   host: HTMLElement;
@@ -129,7 +129,7 @@ export class Renderer {
     const out: Segment[] = [];
     for (const record of this.records.values()) {
       if (record.state === "pending" && this.current(record)) {
-        const sourceHint = record.unit.block.closest("[lang]")?.getAttribute("lang");
+        const sourceHint = languageHint(record.unit.block);
         out.push({ id: record.id, text: record.unit.text, ...(sourceHint ? { sourceHint } : {}) });
       }
     }
@@ -194,6 +194,7 @@ export class Renderer {
     if (!this.records.size) this.stopWatching();
   }
 
+  private hasShadowRecords = false;
   private shadowRoots = new WeakSet<ShadowRoot>();
 
   private watch(block: HTMLElement): void {
@@ -204,6 +205,7 @@ export class Renderer {
     }
     let root = block.getRootNode();
     while (root instanceof ShadowRoot && !this.shadowRoots.has(root)) {
+      this.hasShadowRecords = true;
       this.observer.observe(root, options);
       this.shadowRoots.add(root);
       root = root.host.getRootNode();
@@ -213,6 +215,7 @@ export class Renderer {
   private stopWatching(): void {
     this.observer?.disconnect();
     this.observer = null;
+    this.hasShadowRecords = false;
     this.shadowRoots = new WeakSet();
   }
 
@@ -232,7 +235,9 @@ export class Renderer {
         if (!(node instanceof Element) || node.isConnected) continue;
         check(node);
         node.querySelectorAll(marker).forEach(check);
-        if (node.shadowRoot) node.shadowRoot.querySelectorAll(marker).forEach(check);
+        if (this.hasShadowRecords) {
+          for (const root of openShadowRoots(node)) root.querySelectorAll(marker).forEach(check);
+        }
       }
       // Streaming pages also append text without replacing the original node.
       if (!owner) continue;

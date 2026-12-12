@@ -1,5 +1,5 @@
 import { collectPrioritized } from "@features/translate/content/collect";
-import { collectUnits, collectUnitsIn, type ParaUnit } from "@features/translate/content/paragraphGrouper";
+import { collectUnits, collectUnitsIn, openShadowRoots, type ParaUnit } from "@features/translate/content/paragraphGrouper";
 
 export interface AutoTranslatorOptions {
   batchSize: number;
@@ -113,8 +113,15 @@ export class AutoTranslator {
 
   // --- Observation ----------------------------------------------------------
 
+  // Components can start empty and populate themselves long after first paint.
+  private watchRoot = (root: ShadowRoot): void => {
+    if (this.shadowRoots.has(root)) return;
+    this.mo?.observe(root, WATCH);
+    this.shadowRoots.add(root);
+  };
+
   private observeAll(): void {
-    this.observeUnits(collectUnits(document.body));
+    this.observeUnits(collectUnits(document.body, this.watchRoot));
   }
 
   private observeUnits(units: ParaUnit[]): void {
@@ -124,12 +131,6 @@ export class AutoTranslator {
       if (this.observed.has(block) || block.dataset.lens) continue;
       this.observed.add(block);
       this.io.observe(block);
-      let root = block.getRootNode();
-      while (root instanceof ShadowRoot && !this.shadowRoots.has(root)) {
-        this.mo?.observe(root, WATCH);
-        this.shadowRoots.add(root);
-        root = root.host.getRootNode();
-      }
     }
   }
 
@@ -176,8 +177,10 @@ export class AutoTranslator {
       for (const node of removedNodes) {
         if (!(node instanceof HTMLElement) || node.isConnected || node.dataset.lensUi) continue;
         if (this.observed.has(node)) this.unwatch(node);
-        for (const el of node.querySelectorAll("*")) {
-          if (el instanceof HTMLElement && this.observed.has(el)) this.unwatch(el);
+        for (const scope of [node, ...openShadowRoots(node)]) {
+          for (const el of scope.querySelectorAll("*")) {
+            if (el instanceof HTMLElement && this.observed.has(el)) this.unwatch(el);
+          }
         }
       }
       for (const node of addedNodes) {
@@ -207,7 +210,7 @@ export class AutoTranslator {
     if (!this.addedRoots.size) return;
     const roots = [...this.addedRoots].filter((el) => el.isConnected);
     this.addedRoots.clear();
-    if (roots.length) this.observeUnits(collectUnitsIn(roots));
+    if (roots.length) this.observeUnits(collectUnitsIn(roots, this.watchRoot));
   }
 
   // --- Passes ---------------------------------------------------------------
@@ -264,7 +267,7 @@ export class AutoTranslator {
     this.ready.clear();
     if (!roots.length) return [];
     const requested = new Set(roots);
-    const units = collectUnitsIn(roots).filter(unit => requested.has(unit.block));
+    const units = collectUnitsIn(roots, this.watchRoot).filter(unit => requested.has(unit.block));
     // Viewport-first: closest to the top of the screen gets translated first.
     return units
       .map((unit) => ({ unit, top: distanceFromViewport(unit.block) }))
