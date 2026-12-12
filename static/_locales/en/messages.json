@@ -262,7 +262,7 @@
     "message": "Scroll trigger delay (ms)"
   },
   "labelMaxSegments": {
-    "message": "Paragraphs per manual batch"
+    "message": "Paragraphs per page translation batch"
   },
   "labelConcurrency": {
     "message": "Max concurrent requests"
@@ -606,7 +606,7 @@
     "message": "Open file"
   },
   "readerStart": {
-    "message": "Click to browse or drop a file. Select a PDF paragraph or recognize text in a scan."
+    "message": "Click to open a file or paste a screenshot. Pasted text is recognized locally for review."
   },
   "readerPrev": {
     "message": "Previous page"
@@ -650,7 +650,7 @@
     "message": "Select a passage in the preview, or translate the entire page."
   },
   "readerNoText": {
-    "message": "No text layer found. Choose the language, then recognize and translate this page."
+    "message": "No text layer on this page. Choose the source language and click Recognize text."
   },
   "readerTooLarge": {
     "message": "Choose a PDF under 100 MB or an image under 24 MB."
@@ -659,7 +659,7 @@
     "message": "This resource could not be opened. Save it locally and choose Open file."
   },
   "imageStart": {
-    "message": "Right-click a webpage image and choose Read and translate image, or open an image file here."
+    "message": "Open a local image, paste a screenshot or choose Read and translate image from the context menu."
   },
   "imageTitle": {
     "message": "Image translation"
@@ -767,7 +767,7 @@
     "message": "Translate page"
   },
   "readerScan": {
-    "message": "Recognize and translate"
+    "message": "Recognize text"
   },
   "readerSourcePlaceholder": {
     "message": "Select a passage or type text here."
@@ -929,5 +929,23 @@
         "content": "$1"
       }
     }
+  },
+  "privacyControls": {
+    "message": "Model requests and OCR"
+  },
+  "includeContext": {
+    "message": "Include page title, domain and the sentence around a selected word"
+  },
+  "reviewOcr": {
+    "message": "Review recognized text before translating images or scanned pages"
+  },
+  "readerReview": {
+    "message": "Recognized locally. Review the text, then choose Translate text."
+  },
+  "readerClipboard": {
+    "message": "Pasted screenshot"
+  },
+  "readerHotkey": {
+    "message": "Translate text (Ctrl/⌘ + Enter)"
   }
 }

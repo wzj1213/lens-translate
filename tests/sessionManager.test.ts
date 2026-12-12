@@ -20,7 +20,7 @@ function setup(answer: (rows: Segment[], index: number) => Response) {
     calls.push(items);
     return answer(items, calls.length);
   });
-  const port = { postMessage(m: PortOutbound) { messages.push(m); } } as chrome.runtime.Port;
+  const port = { sender: { tab: { title: "Private reading", url: "https://private.test/reading" } }, postMessage(m: PortOutbound) { messages.push(m); } } as chrome.runtime.Port;
   const session = new TranslationSession(port, new PersistentCache({ maxEntries: 100 }));
   return { calls, messages, session, settings };
 }
@@ -141,4 +141,18 @@ it("stops after repeated rate limits instead of cycling through the rest of the 
   expect(messages.at(-1)).toMatchObject({ type: "FATAL_ERROR", retryPending: true });
   expect(calls).toHaveLength(3);
   expect(vi.getTimerCount()).toBe(0);
+});
+
+it("omits site and title when contextual requests are disabled", async () => {
+  const { settings, session, messages } = setup(reply);
+  Object.assign(settings, { includeContext: false });
+  const bodies: string[] = [];
+  vi.stubGlobal("fetch", async (_url: string, init: RequestInit) => {
+    bodies.push(String(init.body));
+    return reply(JSON.parse(JSON.parse(String(init.body)).messages.at(-1).content).items);
+  });
+  await session.start(items);
+  await vi.waitFor(() => expect(messages.at(-1)?.type).toBe("SESSION_COMPLETE"));
+  expect(bodies.length).toBe(1);
+  expect(bodies[0]).not.toMatch(/private\.test|Private reading/);
 });

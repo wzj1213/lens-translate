@@ -1,4 +1,5 @@
 import type { PDFDocumentProxy } from "pdfjs-dist";
+import { getPageSettings } from "@shared/pageClient";
 import { applyI18n, t } from "@shared/i18n";
 import { translateText } from "@shared/translateText";
 import { fetchFile, isPdf, validateFile } from "./files";
@@ -24,12 +25,13 @@ let pageText = "";
 let zoom = 100;
 let task: AbortController | null = null;
 let scanned = false;
+let pasted = false;
 let retry: (() => void) | undefined;
 
 applyI18n();
 document.documentElement.lang = chrome.i18n.getUILanguage();
 result.dataset.empty = t("readerResultPlaceholder");
-el("shortcut").textContent = /Mac/.test(navigator.platform) ? "⌘ O" : "Ctrl + O";
+el("shortcut").textContent = /Mac/.test(navigator.platform) ? "⌘ O  ·  ⌘ V" : "Ctrl + O  ·  Ctrl + V";
 
 function status(message: string, tone: "info" | "error" = "info"): void {
   el("status").textContent = message;
@@ -104,6 +106,7 @@ function resetDocument(): void {
   if (pdf) void pdf.loadingTask.destroy().catch(() => {});
   pdf = undefined;
   picture = undefined;
+  pasted = false;
   pageNumber = 1;
   if (imageUrl) URL.revokeObjectURL(imageUrl);
   const canvas = el<HTMLCanvasElement>("canvas");
@@ -149,6 +152,14 @@ async function readImage(): Promise<void> {
     source.value = text;
     result.textContent = "";
     el("regions").querySelector('[aria-pressed="true"]')?.setAttribute("aria-pressed", "false");
+    // Pasted screenshots always stay local until the user clicks Translate.
+    // If preferences cannot be read, err on the side of reviewing the text.
+    const settings = pasted ? null : await getPageSettings().catch(() => null);
+    signal.throwIfAborted();
+    if (!settings || settings.reviewOcr) {
+      status(t("readerReview"));
+      return;
+    }
     await translate();
   });
 }
@@ -215,11 +226,13 @@ async function display(blob: Blob, pdfMode: boolean, name: string, signal: Abort
   }
 }
 
-function openLocal(selected: File): void {
+function openLocal(selected: File, fromClipboard = false): void {
   try { validateFile(selected, imageMode); }
   catch (error) { status((error as Error).message, "error"); return; }
   resetDocument();
-  void run(t("readerLoading"), signal => display(selected, isPdf(selected), selected.name, signal));
+  pasted = fromClipboard;
+  const name = fromClipboard ? t("readerClipboard") : selected.name;
+  void run(t("readerLoading"), signal => display(selected, isPdf(selected), name, signal));
 }
 
 function openRemote(url: string, pdfMode: boolean): void {
@@ -304,6 +317,11 @@ document.addEventListener("keydown", event => {
     file.click();
     return;
   }
+  if ((event.ctrlKey || event.metaKey) && event.key === "Enter" && !button("translate").disabled) {
+    event.preventDefault();
+    void translate();
+    return;
+  }
   if (event.key === "Escape" && event.target !== pageField && event.target !== language) { cancel(); return; }
   if (event.target instanceof Element && event.target.closest("input,textarea,select,[contenteditable]")) return;
   if (!pdf || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
@@ -311,6 +329,17 @@ document.addEventListener("keydown", event => {
     event.preventDefault();
     void showPage(pageNumber + (event.key === "ArrowRight" ? 1 : -1));
   }
+});
+
+// Read only a deliberately pasted image. Preserve normal text editing.
+document.addEventListener("paste", event => {
+  if (event.defaultPrevented || !event.clipboardData) return;
+  const data = event.clipboardData;
+  if (event.target === source && data.types.includes("text/plain")) return;
+  const selected = Array.from(data.files).find(item => item.type.startsWith("image/"));
+  if (!selected) return;
+  event.preventDefault();
+  openLocal(selected, true);
 });
 
 document.addEventListener("dragover", event => {

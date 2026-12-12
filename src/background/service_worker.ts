@@ -239,7 +239,8 @@ async function runSelection(
     const epoch = cache.generation;
     const text = String(request.text ?? "").replace(/\r\n?/g, "\n").trim();
     if (request.targetLang) settings.targetLang = String(request.targetLang).slice(0, 80);
-    if (request.sentence) context = { ...context, sentence: normalizeText(String(request.sentence)).slice(0, 650) };
+    if (!settings.includeContext) context = { title: "", host: "" };
+    else if (request.sentence) context = { ...context, sentence: normalizeText(String(request.sentence)).slice(0, 650) };
     if (settings.engine !== "model" || !settings.endpoint || !settings.model) throw new Error(t("toastNeedConfig"));
     if (!text) throw new Error(t("toastNoText"));
 

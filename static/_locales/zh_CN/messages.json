@@ -606,7 +606,7 @@
     "message": "打开文件"
   },
   "readerStart": {
-    "message": "也可以点击选择文件。PDF 可按段翻译，扫描页和图片可识别文字。"
+    "message": "也可点击打开文件或直接粘贴截图。粘贴后先在本机识别文字，核对后再翻译。"
   },
   "readerPrev": {
     "message": "上一页"
@@ -650,7 +650,7 @@
     "message": "在预览中点选段落，或点击「翻译整页」。"
   },
   "readerNoText": {
-    "message": "本页没有文字层。选择原文语言后，点「识别并翻译」。"
+    "message": "本页没有文字层。选择原文语言后，点「识别文字」。"
   },
   "readerTooLarge": {
     "message": "请选择小于 100 MB 的 PDF 或小于 24 MB 的图片。"
@@ -659,7 +659,7 @@
     "message": "无法直接读取这个资源。请先保存到本机，再点「打开文件」。"
   },
   "imageStart": {
-    "message": "右键点击网页图片，选择「识别并翻译图片」，也可以在此打开图片文件。"
+    "message": "打开图片、粘贴截图，或在网页图片上右键选择「识别并翻译图片」。"
   },
   "imageTitle": {
     "message": "图片翻译"
@@ -767,7 +767,7 @@
     "message": "翻译整页"
   },
   "readerScan": {
-    "message": "识别并翻译"
+    "message": "识别文字"
   },
   "readerSourcePlaceholder": {
     "message": "点选页面段落，也可以在这里输入文字。"
@@ -929,5 +929,23 @@
         "content": "$1"
       }
     }
+  },
+  "privacyControls": {
+    "message": "模型请求与文字识别"
+  },
+  "includeContext": {
+    "message": "向模型附带网页标题、域名和选词所在原句"
+  },
+  "reviewOcr": {
+    "message": "图片和扫描页先核对识别结果，再手动翻译"
+  },
+  "readerReview": {
+    "message": "已在本机识别。核对或修改原文后，点「翻译文字」。"
+  },
+  "readerClipboard": {
+    "message": "粘贴的截图"
+  },
+  "readerHotkey": {
+    "message": "翻译文字（Ctrl/⌘ + Enter）"
   }
 }

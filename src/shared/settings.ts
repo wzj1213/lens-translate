@@ -52,6 +52,8 @@ export function normalizeSettings(raw: Partial<Settings> | null | undefined): Se
     targetLang: String(s.targetLang ?? "").trim() || DEFAULT_SETTINGS.targetLang,
     writingLang: String(s.writingLang || DEFAULT_SETTINGS.writingLang).trim().slice(0, 80) || DEFAULT_SETTINGS.writingLang,
     maskSensitive: s.maskSensitive !== false,
+    reviewOcr: s.reviewOcr === true,
+    includeContext: s.includeContext !== false,
     consistentTerms: s.consistentTerms !== false,
     hoverKey: oneOf(["Alt", "Shift", "off"] as const, s.hoverKey, "Alt"),
     sourceSkip: s.sourceSkip !== false,

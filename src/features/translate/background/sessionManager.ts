@@ -93,6 +93,7 @@ export class TranslationSession {
 
   async start(rawSegments: Segment[], sample = ""): Promise<void> {
     const settings = await loadSettings();
+    if (!settings.includeContext) { this.context.title = ""; this.context.host = ""; }
     if (settings.engine === "model" && settings.endpoint && settings.consistentTerms && sample.length >= 1600 && !this.cancelled) {
       const excerpt = sample.slice(0, 5500);
       const identity = this.port.sender?.documentId || this.port.sender?.tab?.id;

@@ -8,7 +8,7 @@ const POSITION_KEY = "lensBubblePos";
 export async function pageSettings(settings: Settings, url: string): Promise<PageSettings> {
   const { hostname } = new URL(url);
   // Compare the service and glossary across updates without exposing either.
-  const identity = JSON.stringify([settings.endpoint, settings.protocol, settings.glossary, settings.maskSensitive]);
+  const identity = JSON.stringify([settings.endpoint, settings.protocol, settings.glossary, settings.maskSensitive, settings.includeContext]);
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(identity));
   return {
     ...publicSettings(settings),
@@ -17,6 +17,7 @@ export async function pageSettings(settings: Settings, url: string): Promise<Pag
     hoverKey: settings.hoverKey,
     writingLang: settings.writingLang,
     consistentTerms: settings.consistentTerms,
+    reviewOcr: settings.reviewOcr,
     auto: isAutoOnFor(settings, hostname),
     selectionMode: selectionModeFor(settings, url),
   };

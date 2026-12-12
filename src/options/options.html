@@ -91,14 +91,6 @@
               <input id="targetLang" name="targetLang" type="text" list="langList" autocomplete="off" />
               <datalist id="langList"></datalist>
             </label>
-            <label class="field checkbox">
-              <input id="maskSensitive" name="maskSensitive" type="checkbox">
-              <span data-i18n="maskSensitive">Mask emails and phone numbers in provider requests</span>
-            </label>
-            <label class="field checkbox">
-              <input id="consistentTerms" name="consistentTerms" type="checkbox">
-              <span data-i18n="consistentTerms">Keep terminology consistent on long pages</span>
-            </label>
             <label class="field">
               <span data-i18n="writingLang">Writing language</span>
               <input id="writingLang" name="writingLang" list="langList" autocomplete="off">
@@ -119,6 +111,27 @@
               <span data-i18n="labelGlossary">Glossary</span>
               <textarea id="glossary" name="glossary" rows="3" placeholder="GPU=显卡&#10;cache=缓存"></textarea>
               <small data-i18n="hintGlossary"></small>
+            </label>
+          </div>
+        </section>
+        <section class="card">
+          <h2 data-i18n="privacyControls">Provider requests and recognition</h2>
+          <div class="grid">
+            <label class="field checkbox">
+              <input id="maskSensitive" name="maskSensitive" type="checkbox">
+              <span data-i18n="maskSensitive">Mask emails and phone numbers in provider requests</span>
+            </label>
+            <label class="field checkbox">
+              <input id="consistentTerms" name="consistentTerms" type="checkbox">
+              <span data-i18n="consistentTerms">Keep terminology consistent on long pages</span>
+            </label>
+            <label class="field checkbox">
+              <input id="includeContext" name="includeContext" type="checkbox">
+              <span data-i18n="includeContext"></span>
+            </label>
+            <label class="field checkbox">
+              <input id="reviewOcr" name="reviewOcr" type="checkbox">
+              <span data-i18n="reviewOcr"></span>
             </label>
           </div>
         </section>

@@ -19,6 +19,8 @@ export const DEFAULT_SETTINGS: Settings = {
   targetLang: "简体中文",
   writingLang: "English",
   maskSensitive: true,
+  reviewOcr: false,
+  includeContext: true,
   consistentTerms: true,
   hoverKey: "Alt",
   sourceSkip: true,

@@ -40,6 +40,8 @@ export interface Settings {
   targetLang: string;
   writingLang: string;
   maskSensitive: boolean;
+  reviewOcr: boolean;
+  includeContext: boolean;
   consistentTerms: boolean;
   hoverKey: "Alt" | "Shift" | "off";
   sourceSkip: boolean;
@@ -92,6 +94,7 @@ export interface PageSettings extends PublicSettings {
   hoverKey: Settings["hoverKey"];
   writingLang: string;
   consistentTerms: boolean;
+  reviewOcr: boolean;
   auto: boolean;
   selectionMode: SelectionToolbarMode;
 }
