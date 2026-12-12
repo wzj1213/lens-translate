@@ -7,7 +7,7 @@ export interface SessionHandlers {
   onBusy(busy: boolean): void;
   onProgress(progress: { completed: number; total: number; failed: number; concurrency: number }): void;
   onRetry(message: string): void;
-  onComplete(result: { completed: number; total: number; failed: number }): void;
+  onComplete(result: { completed: number; total: number; failed: number; message?: string }): void;
   onCancelled(): void;
   /** The port died before the run finished (service worker restart, reload). */
   onDropped(): void;

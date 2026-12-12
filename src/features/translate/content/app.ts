@@ -367,7 +367,9 @@ export class TranslatorApp {
       onComplete: (result) => {
         if (this.resubmitUnresolved()) return;
         if (this.continueSweep()) return; // more of the page still to translate
-        if (isUserInitiated(this.sessionMode)) {
+        if (result.message && (!isUserInitiated(this.sessionMode) || !this.renderer.appliedCount)) {
+          showToast(result.message, "warning", 6000);
+        } else if (isUserInitiated(this.sessionMode)) {
           const tone = this.renderer.failedCount ? "warning" : "success";
           showToast(this.text("toastComplete", [String(this.renderer.appliedCount), String(this.renderer.size)]), tone, 3500);
         } else if (result.failed) {

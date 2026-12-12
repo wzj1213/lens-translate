@@ -22,6 +22,7 @@ interface SharedPair {
 const ready = new Map<string, SharedPair>();
 const MAX_PAIRS = 4;
 const DOWNLOAD_TIMEOUT_MS = 120_000;
+const LOAD_TIMEOUT_MS = 30_000;
 
 export class UnsupportedPair extends Error {
   constructor(readonly pair: LanguagePair) { super(t("nativePairUnavailable")); }
@@ -124,19 +125,43 @@ function installPack(api: NativeApi, pair: LanguagePair, signal: AbortSignal): P
   });
 }
 
-async function createPair(api: NativeApi, pair: LanguagePair, signal: AbortSignal): Promise<BrowserTranslator> {
-  let state: string;
-  try { state = await api.availability(pair); }
-  catch { throw new UnsupportedPair(pair); }
-  signal.throwIfAborted();
-  if (state === "unavailable") throw new UnsupportedPair(pair);
-  if (state === "available") {
-    try { return await api.create(pair); }
-    catch (error) {
-      if ((error as Error)?.name !== "NotAllowedError") throw new Error(t("nativePackFailed"));
+/** Put a time limit on loading an installed pair, never on a user's decision. */
+async function loadPair(api: NativeApi, pair: LanguagePair, signal: AbortSignal): Promise<BrowserTranslator | null> {
+  const loader = new AbortController();
+  const cancel = () => loader.abort(signal.reason);
+  signal.addEventListener("abort", cancel, { once: true });
+  const timer = setTimeout(() => loader.abort(new Error(t("nativePackFailed"))), LOAD_TIMEOUT_MS);
+  // availability() does not take a signal. Ignore late results even on
+  // browsers where cancelling create() has no immediate effect.
+  const result = async () => {
+    let state: string;
+    try { state = await api.availability(pair); }
+    catch { throw new UnsupportedPair(pair); }
+    loader.signal.throwIfAborted();
+    if (state === "unavailable") throw new UnsupportedPair(pair);
+    if (state !== "available") return null;
+    try {
+      const tr = await api.create({ ...pair, signal: loader.signal });
+      if (loader.signal.aborted) tr.destroy?.();
+      return tr;
+    } catch (error) {
+      if ((error as Error)?.name === "NotAllowedError") return null;
+      throw new Error(t("nativePackFailed"));
     }
+  };
+  try {
+    const aborted = new Promise<never>((_, reject) =>
+      loader.signal.addEventListener("abort", () => reject(loader.signal.reason), { once: true }));
+    return await Promise.race([result(), aborted]);
+  } finally {
+    clearTimeout(timer);
+    signal.removeEventListener("abort", cancel);
   }
-  return installPack(api, pair, signal);
+}
+
+async function createPair(api: NativeApi, pair: LanguagePair, signal: AbortSignal): Promise<BrowserTranslator> {
+  const translator = await loadPair(api, pair, signal);
+  return translator ?? installPack(api, pair, signal);
 }
 
 function evictIdle(): void {

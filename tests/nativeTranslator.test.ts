@@ -84,3 +84,39 @@ it("uses evidence in the text for a Chinese variant even when the page has no la
   expect(await sourceLanguage("這是繁體中文")).toBe("zh-Hant");
   expect(await sourceLanguage("这是简体中文", "zh-Hant")).toBe("zh");
 });
+
+it("keeps unsupported-pair guidance in the final result instead of flashing a retry notice", async () => {
+  vi.stubGlobal("Translator", { availability: async () => "unavailable" });
+  const handlers = { onBusy: vi.fn(), onProgress: vi.fn(), onComplete: vi.fn(), onCancelled: vi.fn(),
+    onFatal: vi.fn(), onRetry: vi.fn(), onDropped: vi.fn() };
+  new NativePageSession(new Renderer(), [{ id: "test", text: "A full sentence." }], handlers, { targetLang: "hu" }).start();
+  await vi.waitFor(() => expect(handlers.onComplete).toHaveBeenCalledWith({
+    total: 1, failed: 1, completed: 0, message: "nativePairUnavailable",
+  }));
+  expect(handlers.onRetry).not.toHaveBeenCalled();
+});
+
+it("aborts a hung installed model, disposes late instances and allows a new request", async () => {
+  vi.useFakeTimers();
+  try {
+    const destroy = vi.fn();
+    let finish!: () => void;
+    let signal!: AbortSignal;
+    const create = vi.fn(({ signal: incoming }) => {
+      signal = incoming;
+      return new Promise(resolve => { finish = () => resolve({ destroy }); });
+    });
+    vi.stubGlobal("Translator", { availability: async () => "available", create });
+    const result = expect(nativeTranslate("Text.", "it", "en")).rejects.toThrow("nativePackFailed");
+    await vi.advanceTimersByTimeAsync(30_001);
+    await result;
+    expect(signal.aborted).toBe(true);
+    finish();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(destroy).toHaveBeenCalledOnce();
+    vi.stubGlobal("Translator", { availability: async () => "available",
+      create: async () => ({ translate: async () => "Pronto." }) });
+    expect(await nativeTranslate("Text.", "it", "en")).toBe("Pronto.");
+    expect(vi.getTimerCount()).toBe(0);
+  } finally { vi.useRealTimers(); }
+});

@@ -25,7 +25,7 @@ describe("on-device translation", () => {
     vi.stubGlobal("Translator", api);
     expect(await nativeTranslate("Hello world", "de", "en")).toBe("local Hello world");
     await nativeTranslate("Next page", "de", "en");
-    expect(api.create).toHaveBeenCalledExactlyOnceWith({ sourceLanguage: "en", targetLanguage: "de" });
+    expect(api.create).toHaveBeenCalledExactlyOnceWith({ sourceLanguage: "en", targetLanguage: "de", signal: expect.any(AbortSignal) });
   });
   it("uses Chrome's supported Chinese language-pack identifiers", async () => {
     const create = vi.fn().mockResolvedValue({ translate: async () => "译文" });

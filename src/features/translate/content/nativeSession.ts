@@ -68,8 +68,10 @@ export class NativePageSession {
       if (!this.active) return;
       this.active = false;
       this.handlers.onBusy(false);
-      if (!completed && lastError) this.handlers.onRetry(lastError);
-      this.handlers.onComplete({ completed, total: this.queue.length, failed });
+      this.handlers.onComplete({
+        completed, total: this.queue.length, failed,
+        ...(!completed && lastError ? { message: lastError } : {}),
+      });
     } catch (error) {
       if (!this.active) return;
       this.active = false;
