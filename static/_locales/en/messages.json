@@ -606,7 +606,7 @@
     "message": "Open file"
   },
   "readerStart": {
-    "message": "Open a PDF to translate a paragraph, or an image to recognize its text."
+    "message": "Click to browse or drop a file. Select a PDF paragraph or recognize text in a scan."
   },
   "readerPrev": {
     "message": "Previous page"
@@ -615,7 +615,7 @@
     "message": "Next page"
   },
   "ocrLanguage": {
-    "message": "Text in the image"
+    "message": "Recognition language"
   },
   "ocrRead": {
     "message": "Recognize again"
@@ -647,10 +647,10 @@
     "message": "Opening document…"
   },
   "readerPick": {
-    "message": "Click a paragraph on the page to translate it."
+    "message": "Select a passage in the preview, or translate the entire page."
   },
   "readerNoText": {
-    "message": "This page has no selectable text. For a scanned page, open a screenshot as an image."
+    "message": "No text layer found. Choose the language, then recognize and translate this page."
   },
   "readerTooLarge": {
     "message": "Choose a PDF under 100 MB or an image under 24 MB."
@@ -735,5 +735,56 @@
   },
   "readerEmptyFile": {
     "message": "This file is empty. Choose another file."
+  },
+  "readerDrop": {
+    "message": "Drop a PDF or image here"
+  },
+  "readerImageDrop": {
+    "message": "Drop an image here"
+  },
+  "readerPrivacy": {
+    "message": "PDF parsing and text recognition run locally. If you choose a model, it receives the text you translate."
+  },
+  "readerPreview": {
+    "message": "Document preview"
+  },
+  "readerPages": {
+    "message": "PDF pages"
+  },
+  "readerPageNumber": {
+    "message": "Page number"
+  },
+  "readerSmaller": {
+    "message": "Zoom out"
+  },
+  "readerLarger": {
+    "message": "Zoom in"
+  },
+  "readerFit": {
+    "message": "Fit to width"
+  },
+  "readerFull": {
+    "message": "Translate page"
+  },
+  "readerScan": {
+    "message": "Recognize and translate"
+  },
+  "readerSourcePlaceholder": {
+    "message": "Select a passage or type text here."
+  },
+  "readerScanPlaceholder": {
+    "message": "Recognized text appears here. You can edit it before translating again."
+  },
+  "readerResultPlaceholder": {
+    "message": "The translation will appear here."
+  },
+  "readerImageFailed": {
+    "message": "Couldn’t open that image. Try a PNG or JPEG file."
+  },
+  "readerCopied": {
+    "message": "Copied to clipboard."
+  },
+  "readerShowOcr": {
+    "message": "Scan this page"
   }
 }

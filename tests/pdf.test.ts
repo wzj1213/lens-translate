@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type { PDFPageProxy } from "pdfjs-dist";
-import { paragraphs, renderPdf } from "../src/reader/pdf";
+import { headingText, paragraphs, renderPdf } from "../src/reader/pdf";
 
 function fakePage(strings: unknown[], failText = false) {
   const render = vi.fn(() => ({ promise: Promise.resolve(), cancel: vi.fn() }));
@@ -22,6 +22,19 @@ describe("PDF text and scan preview", () => {
     const line = (text: string, y: number) => ({ text, x: 40, y, w: 65, h: 10 });
     const groups = paragraphs([line("春天", 10), line("来了", 22), line("。", 34), line("inter-", 80), line("national", 92)]);
     expect(groups.map(row => row.text)).toEqual(["春天来了。", "international"]);
+  });
+
+  it("repairs tracked capital-letter headings while preserving ordinary text and numbers", () => {
+    expect(headingText("F I E L D")).toBe("FIELD");
+    expect(headingText("Normal body text")).toBe("Normal body text");
+    expect(headingText("1 2 3")).toBe("1 2 3");
+  });
+
+  it("keeps individually positioned glyphs within their words", () => {
+    const boxes = [..."SKYMAP"].map((text, index) => ({
+      text, x: 25 + index * 8 + (index >= 3 ? 5 : 0), y: 12, w: 6, h: 11,
+    }));
+    expect(paragraphs(boxes)[0].text).toBe("SKY MAP");
   });
 
   it("honors rotated text geometry and drops regions outside the crop", async () => {

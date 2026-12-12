@@ -606,7 +606,7 @@
     "message": "打开文件"
   },
   "readerStart": {
-    "message": "打开 PDF 后可点段落翻译，也可以打开图片识别文字。"
+    "message": "也可以点击选择文件。PDF 可按段翻译，扫描页和图片可识别文字。"
   },
   "readerPrev": {
     "message": "上一页"
@@ -615,7 +615,7 @@
     "message": "下一页"
   },
   "ocrLanguage": {
-    "message": "图片文字语言"
+    "message": "识别语言"
   },
   "ocrRead": {
     "message": "重新识别"
@@ -647,10 +647,10 @@
     "message": "正在打开文档…"
   },
   "readerPick": {
-    "message": "点击页面上的段落查看译文。"
+    "message": "在预览中点选段落，或点击「翻译整页」。"
   },
   "readerNoText": {
-    "message": "本页没有文字层。扫描页可以截成图片后使用文字识别。"
+    "message": "本页没有文字层。选择原文语言后，点「识别并翻译」。"
   },
   "readerTooLarge": {
     "message": "请选择小于 100 MB 的 PDF 或小于 24 MB 的图片。"
@@ -735,5 +735,56 @@
   },
   "readerEmptyFile": {
     "message": "文件为空，请选择其他文件。"
+  },
+  "readerDrop": {
+    "message": "把 PDF 或图片拖到这里"
+  },
+  "readerImageDrop": {
+    "message": "把图片拖到这里"
+  },
+  "readerPrivacy": {
+    "message": "PDF 解析和文字识别在本机完成。使用模型时，待翻译的文字会发送到你配置的接口。"
+  },
+  "readerPreview": {
+    "message": "文档预览"
+  },
+  "readerPages": {
+    "message": "PDF 翻页"
+  },
+  "readerPageNumber": {
+    "message": "页码"
+  },
+  "readerSmaller": {
+    "message": "缩小"
+  },
+  "readerLarger": {
+    "message": "放大"
+  },
+  "readerFit": {
+    "message": "适应宽度"
+  },
+  "readerFull": {
+    "message": "翻译整页"
+  },
+  "readerScan": {
+    "message": "识别并翻译"
+  },
+  "readerSourcePlaceholder": {
+    "message": "点选页面段落，也可以在这里输入文字。"
+  },
+  "readerScanPlaceholder": {
+    "message": "识别结果会显示在这里，可修改后重新翻译。"
+  },
+  "readerResultPlaceholder": {
+    "message": "译文会显示在这里。"
+  },
+  "readerImageFailed": {
+    "message": "无法打开这张图片，请换用 PNG 或 JPEG 文件。"
+  },
+  "readerCopied": {
+    "message": "已复制到剪贴板。"
+  },
+  "readerShowOcr": {
+    "message": "识别本页图片"
   }
 }

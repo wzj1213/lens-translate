@@ -1,137 +1,345 @@
-import { fetchFile, isPdf as isPdfFile, validateFile } from "./files";
-import { watchImages } from "./imageQueue";
 import type { PDFDocumentProxy } from "pdfjs-dist";
 import { applyI18n, t } from "@shared/i18n";
 import { translateText } from "@shared/translateText";
+import { fetchFile, isPdf, validateFile } from "./files";
+import { watchImages } from "./imageQueue";
 import { openPdf, renderPdf } from "./pdf";
 import { recognize } from "./ocr";
 
 const el = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
-const status = (message: string) => { el("status").textContent = message; };
+const button = (id: string) => el<HTMLButtonElement>(id);
 const source = el<HTMLTextAreaElement>("source");
+const result = el("result");
 const file = el<HTMLInputElement>("file");
 const image = el<HTMLImageElement>("image");
-let pdf: PDFDocumentProxy | undefined, picture: Blob | undefined, imageUrl = "", pageNumber = 1;
-let documentWork = new AbortController(), pageWork = new AbortController(), textWork = new AbortController(), ocrWork = new AbortController();
+const pageField = el<HTMLInputElement>("pageNumber");
+const language = el<HTMLSelectElement>("ocrLang");
 const mode = new URLSearchParams(location.search);
+const imageMode = mode.get("mode") === "image" || location.pathname.endsWith("/image.html");
+let pdf: PDFDocumentProxy | undefined;
+let picture: Blob | undefined;
+let imageUrl = "";
+let pageNumber = 1;
+let pageText = "";
+let zoom = 100;
+let task: AbortController | null = null;
+let scanned = false;
+let retry: (() => void) | undefined;
+
 applyI18n();
 document.documentElement.lang = chrome.i18n.getUILanguage();
-el("settings").onclick = () => { void chrome.runtime.openOptionsPage(); };
+result.dataset.empty = t("readerResultPlaceholder");
+el("shortcut").textContent = /Mac/.test(navigator.platform) ? "⌘ O" : "Ctrl + O";
 
-function resetDocument(): AbortSignal {
-  documentWork.abort(); pageWork.abort(); textWork.abort(); ocrWork.abort();
-  documentWork = new AbortController();
+function status(message: string, tone: "info" | "error" = "info"): void {
+  el("status").textContent = message;
+  el("status").dataset.tone = tone;
+}
+
+function update(): void {
+  button("translate").disabled = !source.value.trim() || Boolean(task);
+  button("copySource").disabled = !source.value.trim();
+  button("copyResult").disabled = !result.textContent || Boolean(task);
+  button("fullPage").hidden = !pageText;
+  button("showOcr").hidden = !pageText || !el("ocrControls").hidden;
+  button("retry").hidden = !retry || Boolean(task);
+  button("fullPage").disabled = Boolean(task);
+  button("recognize").disabled = Boolean(task);
+  button("cancel").hidden = !task;
+  el("reading").setAttribute("aria-busy", String(Boolean(task)));
+}
+
+function stop(): void {
+  retry = undefined;
+  task?.abort();
+  task = null;
+  update();
+}
+
+async function run(message: string, work: (signal: AbortSignal) => Promise<void>): Promise<void> {
+  stop();
+  const controller = new AbortController();
+  task = controller;
+  update();
+  status(message);
+  try {
+    await work(controller.signal);
+  } catch (error) {
+    if (controller.signal.aborted) return;
+    const reason = error instanceof Error ? error.message : String(error);
+    if (pdf && el("sheet").hidden) retry = () => { void showPage(pageNumber); };
+    else if (message === t("translating")) retry = () => { void translate(); };
+    else if (message === t("ocrLoading")) retry = () => { void readImage(); };
+    status(reason || t("toastFailed"), "error");
+  } finally {
+    if (task === controller) {
+      task = null;
+      update();
+    }
+  }
+}
+
+function setZoom(value: number): void {
+  zoom = Math.min(300, Math.max(50, value));
+  el("preview").style.setProperty("--zoom", zoom + "%");
+  button("fit").textContent = zoom + "%";
+  button("smaller").disabled = zoom === 50;
+  button("larger").disabled = zoom === 300;
+}
+
+function clearText(): void {
+  source.value = "";
+  result.textContent = "";
+  pageText = "";
+  scanned = false;
+  el("regions").replaceChildren();
+  el("sheet").hidden = true;
+  el("ocrControls").hidden = true;
+  el("preview").scrollTo(0, 0);
+  update();
+}
+
+function resetDocument(): void {
+  stop();
   if (pdf) void pdf.loadingTask.destroy().catch(() => {});
-  pdf = undefined; picture = undefined; pageNumber = 1;
+  pdf = undefined;
+  picture = undefined;
+  pageNumber = 1;
   if (imageUrl) URL.revokeObjectURL(imageUrl);
-  imageUrl = ""; image.removeAttribute("src");
-  source.value = ""; el("result").textContent = "";
-  el("workspace").hidden = true; el("pages").hidden = true;
-  return documentWork.signal;
+  const canvas = el<HTMLCanvasElement>("canvas");
+  canvas.width = canvas.height = 0;
+  imageUrl = "";
+  image.removeAttribute("src");
+  image.hidden = true;
+  el("workspace").hidden = true;
+  el("welcome").hidden = false;
+  el("pages").hidden = true;
+  clearText();
+  setZoom(100);
 }
 
 async function translate(): Promise<void> {
-  textWork.abort(); textWork = new AbortController();
-  const signal = textWork.signal;
   const text = source.value.trim();
-  el("result").textContent = "";
   if (!text) return;
-  status(t("translating"));
-  const lang = el<HTMLSelectElement>("ocrLang").value;
-  try {
-    const result = await translateText(text, { sourceHint: picture ? ({ eng: "en", chi_sim: "zh", jpn: "ja" }[lang]) : "", signal });
-    if (!signal.aborted) { el("result").textContent = result; status(t("panelTranslated")); }
-  } catch (error) { if (!signal.aborted) status(String(error)); }
+  result.textContent = "";
+  const hint = scanned ? ({ eng: "en", chi_sim: "zh", jpn: "ja" }[language.value]) : "";
+  await run(t("translating"), async signal => {
+    const output = await translateText(text, { sourceHint: hint, signal });
+    signal.throwIfAborted();
+    result.textContent = output;
+    status(t("panelTranslated"));
+  });
 }
-el("translate").onclick = () => { void translate(); };
-source.oninput = () => { textWork.abort(); el("result").textContent = ""; };
+
+function selectText(text: string): void {
+  scanned = false;
+  source.value = text;
+  void translate();
+}
 
 async function readImage(): Promise<void> {
-  if (!picture) return;
-  ocrWork.abort(); textWork.abort();
-  ocrWork = new AbortController();
-  const signal = ocrWork.signal;
-  source.value = ""; el("result").textContent = ""; status(t("ocrLoading"));
-  try {
-    const text = await recognize(picture, el<HTMLSelectElement>("ocrLang").value, signal, status);
-    if (signal.aborted) return;
+  const input = picture ?? (!el("sheet").hidden ? el<HTMLCanvasElement>("canvas") : undefined);
+  if (!input) return;
+  const selected = language.value;
+  await run(t("ocrLoading"), async signal => {
+    const text = await recognize(input, selected, signal, message => { if (!signal.aborted) status(message); });
+    signal.throwIfAborted();
+    if (!text) { status(t("ocrEmpty"), "error"); return; }
+    scanned = true;
     source.value = text;
-    if (text) await translate(); else status(t("ocrEmpty"));
-  } catch (error) { if (!signal.aborted) status(String(error)); }
+    result.textContent = "";
+    el("regions").querySelector('[aria-pressed="true"]')?.setAttribute("aria-pressed", "false");
+    await translate();
+  });
 }
-el("recognize").onclick = () => { void readImage(); };
-el("ocrLang").onchange = () => { void readImage(); };
 
 async function showPage(number: number): Promise<void> {
-  if (!pdf || number < 1 || number > pdf.numPages) return;
-  pageWork.abort(); textWork.abort(); pageWork = new AbortController();
-  const signal = pageWork.signal;
-  pageNumber = number; source.value = ""; el("result").textContent = "";
-  el("regions").replaceChildren(); el("sheet").hidden = true;
-  el("pageNumber").textContent = number + " / " + pdf.numPages;
-  el<HTMLButtonElement>("prev").disabled = number === 1;
-  el<HTMLButtonElement>("next").disabled = number === pdf.numPages;
-  status(t("readerLoading"));
-  try {
-    const page = await pdf.getPage(number);
+  const doc = pdf;
+  if (!doc) return;
+  if (!Number.isInteger(number) || number < 1 || number > doc.numPages) {
+    pageField.value = String(pageNumber);
+    return;
+  }
+  pageNumber = number;
+  pageField.value = String(number);
+  pageField.max = String(doc.numPages);
+  el("pageTotal").textContent = "/ " + doc.numPages;
+  button("prev").disabled = number === 1;
+  button("next").disabled = number === doc.numPages;
+  clearText();
+  await run(t("readerLoading"), async signal => {
+    const page = await doc.getPage(number);
     signal.throwIfAborted();
-    const result = await renderPdf(page, signal, text => { source.value = text; void translate(); });
-    if (signal.aborted) return;
-    result.canvas.id = "canvas"; el("canvas").replaceWith(result.canvas);
-    el("regions").replaceChildren(result.regions); el("sheet").hidden = false;
-    status(t(result.hasText ? "readerPick" : "readerNoText"));
-  } catch (error) { if (!signal.aborted) status(String(error)); }
+    const view = await renderPdf(page, signal, text => {
+      if (doc === pdf && number === pageNumber) selectText(text);
+    });
+    signal.throwIfAborted();
+    view.canvas.id = "canvas";
+    el("canvas").replaceWith(view.canvas);
+    el("regions").replaceChildren(view.regions);
+    el("sheet").hidden = false;
+    pageText = view.text;
+    el("ocrControls").hidden = view.hasText;
+    button("recognize").textContent = t("readerScan");
+    source.placeholder = t(view.hasText ? "readerSourcePlaceholder" : "readerScanPlaceholder");
+    status(t(view.hasText ? "readerPick" : "readerNoText"));
+  });
 }
-el("prev").onclick = () => { void showPage(pageNumber - 1); };
-el("next").onclick = () => { void showPage(pageNumber + 1); };
 
-async function display(blob: Blob, isPdf: boolean, signal: AbortSignal): Promise<void> {
+async function display(blob: Blob, pdfMode: boolean, name: string, signal: AbortSignal): Promise<void> {
   signal.throwIfAborted();
-  if (blob.size > (isPdf ? 100 : 24) * 1024 * 1024) throw new Error(t("readerTooLarge"));
-  el("workspace").hidden = false;
-  image.hidden = isPdf; el("sheet").hidden = true;
-  el("ocrControls").hidden = isPdf; el("pages").hidden = !isPdf;
-  if (isPdf) {
+  el("filename").textContent = name;
+  el("filename").title = name;
+  if (pdfMode) {
     const doc = await openPdf(new Uint8Array(await blob.arrayBuffer()), signal);
-    if (signal.aborted) { void doc.loadingTask.destroy(); return; }
-    pdf = doc; await showPage(1);
+    if (signal.aborted) { void doc.loadingTask.destroy().catch(() => {}); return; }
+    pdf = doc;
   } else {
-    picture = blob; imageUrl = URL.createObjectURL(blob); image.src = imageUrl;
+    imageUrl = URL.createObjectURL(blob);
+    image.src = imageUrl;
+    try { await image.decode(); }
+    catch { throw new Error(t("readerImageFailed")); }
+    signal.throwIfAborted();
+    picture = blob;
+  }
+  el("welcome").hidden = true;
+  el("workspace").hidden = false;
+  el("pages").hidden = !pdfMode;
+  if (pdfMode) await showPage(1);
+  else {
+    image.hidden = false;
+    el("ocrControls").hidden = false;
+    button("recognize").textContent = t("ocrRead");
+    source.placeholder = t("readerScanPlaceholder");
     await readImage();
   }
 }
 
-file.onchange = () => {
-  const selected = file.files?.[0]; file.value = "";
-  if (!selected) return;
+function openLocal(selected: File): void {
   try { validateFile(selected, imageMode); }
-  catch (error) { status(String(error)); return; }
-  const signal = resetDocument();
-  status(t("readerLoading"));
-  void display(selected, isPdfFile(selected), signal)
-    .catch(error => { if (!signal.aborted) status(String(error)); });
-};
-
-async function openUrl(raw: string, isPdf: boolean): Promise<void> {
-  const signal = resetDocument();
-  status(t("readerLoading"));
-  try {
-    await display(await fetchFile(raw, isPdf, signal), isPdf, signal);
-  } catch (error) { if (!signal.aborted) status(String(error)); }
+  catch (error) { status((error as Error).message, "error"); return; }
+  resetDocument();
+  void run(t("readerLoading"), signal => display(selected, isPdf(selected), selected.name, signal));
 }
 
-const imageMode = mode.get("mode") === "image" || location.pathname.endsWith("/image.html");
+function openRemote(url: string, pdfMode: boolean): void {
+  resetDocument();
+  if (!url) { status(t("readerUseFile"), "error"); return; }
+  void run(t("readerLoading"), async signal => {
+    const blob = await fetchFile(url, pdfMode, signal);
+    const name = url.startsWith("data:") ? t("imageTitle") : new URL(url).pathname.split("/").pop();
+    await display(blob, pdfMode, name || (pdfMode ? "PDF" : t("imageTitle")), signal);
+  });
+}
+
+async function copy(value: string): Promise<void> {
+  if (!value) return;
+  try {
+    await navigator.clipboard.writeText(value);
+    status(t("readerCopied"));
+  } catch { status(t("toastCopyFailed"), "error"); }
+}
+
+function cancel(): void {
+  if (!task) return;
+  const retryPage = pdf && el("sheet").hidden;
+  stop();
+  if (retryPage) {
+    retry = () => { void showPage(pageNumber); };
+    update();
+  }
+  status(t("toastStopped"));
+}
+
+button("showOcr").onclick = () => {
+  el("ocrControls").hidden = false;
+  update();
+  language.focus();
+};
+button("retry").onclick = () => retry?.();
+button("settings").onclick = () => { void chrome.runtime.openOptionsPage(); };
+button("open").onclick = button("drop").onclick = () => file.click();
+button("translate").onclick = () => { void translate(); };
+button("recognize").onclick = () => { void readImage(); };
+button("prev").onclick = () => { void showPage(pageNumber - 1); };
+button("next").onclick = () => { void showPage(pageNumber + 1); };
+button("fullPage").onclick = () => {
+  el("regions").querySelector('[aria-pressed="true"]')?.setAttribute("aria-pressed", "false");
+  selectText(pageText);
+};
+button("cancel").onclick = cancel;
+button("copySource").onclick = () => { void copy(source.value); };
+button("copyResult").onclick = () => { void copy(result.textContent ?? ""); };
+button("smaller").onclick = () => setZoom(zoom - 25);
+button("larger").onclick = () => setZoom(zoom + 25);
+button("fit").onclick = () => setZoom(100);
+pageField.onchange = () => {
+  if (Number(pageField.value) !== pageNumber || el("sheet").hidden) void showPage(Number(pageField.value));
+  else pageField.value = String(pageNumber);
+};
+pageField.onkeydown = event => {
+  if (event.key === "Enter") pageField.blur();
+  if (event.key === "Escape") { pageField.value = String(pageNumber); pageField.blur(); }
+};
+language.onchange = () => {
+  if (picture || scanned) void readImage();
+  else if (task) cancel();
+};
+source.oninput = () => {
+  stop();
+  result.textContent = "";
+  status("");
+  update();
+};
+file.onchange = () => {
+  const selected = file.files?.[0];
+  file.value = "";
+  if (selected) openLocal(selected);
+};
+
+document.addEventListener("keydown", event => {
+  if (event.defaultPrevented || event.isComposing) return;
+  if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "o") {
+    event.preventDefault();
+    file.click();
+    return;
+  }
+  if (event.key === "Escape" && event.target !== pageField && event.target !== language) { cancel(); return; }
+  if (event.target instanceof Element && event.target.closest("input,textarea,select,[contenteditable]")) return;
+  if (!pdf || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+  if (event.key === "ArrowRight" || event.key === "ArrowLeft") {
+    event.preventDefault();
+    void showPage(pageNumber + (event.key === "ArrowRight" ? 1 : -1));
+  }
+});
+
+document.addEventListener("dragover", event => {
+  if (!event.dataTransfer?.types.includes("Files")) return;
+  event.preventDefault();
+  document.body.classList.add("dragging");
+});
+document.addEventListener("dragleave", event => {
+  if (!event.relatedTarget) document.body.classList.remove("dragging");
+});
+document.addEventListener("drop", event => {
+  event.preventDefault();
+  document.body.classList.remove("dragging");
+  const selected = event.dataTransfer?.files[0];
+  if (selected) openLocal(selected);
+});
+
 if (imageMode) {
   el("title").textContent = document.title = t("imageTitle");
+  el("dropTitle").textContent = t("readerImageDrop");
+  el("help").textContent = t("imageStart");
   file.accept = "image/*";
   watchImages(Number(mode.get("tab")) || undefined,
-    () => { resetDocument(); status(t("imageStart")); },
-    url => { if (url) void openUrl(url, false); else { resetDocument(); status(t("readerUseFile")); } });
+    () => { resetDocument(); status(""); }, url => openRemote(url, false));
 } else {
   const remote = new URLSearchParams(location.hash.slice(1)).get("pdf");
   if (remote) {
     history.replaceState(null, "", location.pathname);
-    void openUrl(remote, true);
+    openRemote(remote, true);
   }
 }
 window.addEventListener("pagehide", resetDocument);

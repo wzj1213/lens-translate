@@ -2,12 +2,18 @@ import type { PDFDocumentProxy, PDFPageProxy } from "pdfjs-dist";
 import { t } from "@shared/i18n";
 
 export interface TextBox { text: string; x: number; y: number; w: number; h: number }
-function joinText(left: string, right: string, nextLine: boolean): string {
+function joinText(left: string, right: string, nextLine: boolean, tight: boolean): string {
   const a = left.trimEnd(), b = right.trimStart();
   if (nextLine && /\p{L}-$/u.test(a) && /^\p{Ll}/u.test(b)) return a.slice(0, -1) + b;
   const compact = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]$/u.test(a) &&
     /^[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u.test(b);
-  return a + (compact || /^[,.;?!。！？、，；：）】]/u.test(b) ? "" : " ") + b;
+  return a + (compact || tight || /^[,.;?!。！？、，；：）】]/u.test(b) ? "" : " ") + b;
+}
+
+/** PDF.js may insert spaces between the glyphs of a tracked all-caps heading. */
+export function headingText(value: string): string {
+  const trimmed = value.trim();
+  return /^(?:\p{Lu} ){2,}\p{Lu}$/u.test(trimmed) ? trimmed.replaceAll(" ", "") : value;
 }
 
 export function paragraphs(boxes: TextBox[]): TextBox[] {
@@ -24,7 +30,9 @@ export function paragraphs(boxes: TextBox[]): TextBox[] {
       const bottom = Math.max(group.y + group.h, box.y + box.h);
       group.x = Math.min(group.x, box.x); group.y = Math.min(group.y, box.y);
       group.w = right - group.x; group.h = bottom - group.y;
-      group.text = joinText(group.text, box.text, Boolean(nextLine));
+      const tight = Boolean(sameLine && last && !/\s$/.test(last.text) && !/^\s/.test(box.text) &&
+        last.text.length <= 2 && box.text.length <= 2 && box.x - last.x - last.w < box.h * .23);
+      group.text = joinText(group.text, box.text, Boolean(nextLine), tight);
     } else groups.push({ ...box });
     last = box;
   }
@@ -79,7 +87,7 @@ export async function renderPdf(page: PDFPageProxy, signal: AbortSignal, select:
       const left = Math.max(0, Math.min(...xs)), top = Math.max(0, Math.min(...ys));
       const right = Math.min(viewport.width, Math.max(...xs)), bottom = Math.min(viewport.height, Math.max(...ys));
       if (right > left && bottom > top) {
-        boxes.push({ text: item.str, x: left, y: top, w: right - left, h: bottom - top });
+        boxes.push({ text: headingText(item.str), x: left, y: top, w: right - left, h: bottom - top });
       }
     }
     const regions = document.createDocumentFragment();

@@ -1,16 +1,100 @@
 <!doctype html>
 <html lang="en">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title data-i18n="readerTitle">Lens Reader</title><link rel="stylesheet" href="reader.css"></head>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title data-i18n="readerTitle">Lens Reader</title>
+  <link rel="stylesheet" href="reader.css">
+</head>
 <body>
-<header><h1 id="title" data-i18n="readerTitle">Lens Reader</h1><div class="tools"><label class="file"><span data-i18n="readerOpen">Open file</span><input id="file" type="file" accept=".pdf,image/*"></label><button id="settings" type="button" data-i18n="openOptions">Settings</button></div></header>
-<main>
-  <p id="status" role="status" aria-live="polite" data-i18n="readerStart">Choose a PDF or an image.</p>
-  <nav id="pages" hidden><button id="prev" type="button" data-i18n="readerPrev">Previous page</button><output id="pageNumber"></output><button id="next" type="button" data-i18n="readerNext">Next page</button></nav>
-  <div id="workspace" hidden>
-    <section id="preview" aria-label="Preview"><div id="sheet"><canvas id="canvas"></canvas><div id="regions"></div></div><img id="image" alt="" hidden></section>
-    <section id="reading"><div id="ocrControls" hidden><label><span data-i18n="ocrLanguage">Text in the image</span><select id="ocrLang"><option value="eng">English</option><option value="chi_sim">简体中文 + English</option><option value="jpn">日本語 + English</option></select></label><button id="recognize" type="button" data-i18n="ocrRead">Recognize again</button></div>
-    <h2 data-i18n="readerOriginal">Original</h2><textarea id="source" rows="5" data-i18n-aria="readerOriginal"></textarea>
-    <button id="translate" type="button" class="primary" data-i18n="readerTranslate">Translate text</button>
-    <h2 data-i18n="readerResult">Translation</h2><div id="result" aria-live="polite"></div></section>
+<header>
+  <div class="brand">
+    <img src="icons/icon-48.png" alt="" width="28" height="28">
+    <h1 id="title" data-i18n="readerTitle">Lens Reader</h1>
   </div>
-</main><script type="module" src="reader.js"></script></body></html>
+  <div class="tools">
+    <input id="file" type="file" accept=".pdf,image/*" hidden>
+    <button id="open" type="button" class="primary">
+      <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M2 6V4h6l2 2h7v3M2 6v10h14l2-7H5l-3 7"/></svg>
+      <span data-i18n="readerOpen">Open file</span>
+    </button>
+    <button type="button" id="settings" class="icon" data-i18n-aria="openOptions" data-i18n-title="openOptions">
+      <svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="3"/><path d="m8 2-.5 1.8-2 .9-2-.5-1.7 3L3 8.6v2.8l-1.2 1.4 1.7 3 2-.5 2 .9L8 18h4l.5-1.8 2-.9 2 .5 1.7-3-1.2-1.4V8.6l1.2-1.4-1.7-3-2 .5-2-.9L12 2Z"/></svg>
+    </button>
+  </div>
+</header>
+<main>
+  <section id="welcome">
+    <button id="drop" type="button" class="drop">
+      <svg class="folio" viewBox="0 0 120 100" aria-hidden="true">
+        <g transform="rotate(-11 48 52)"><rect x="18" y="15" width="60" height="75" rx="4" class="back"/>
+        <path d="M26 35h28m-28 10h19m-19 10h33"/></g>
+        <rect x="42" y="8" width="60" height="77" rx="4" class="front"/>
+        <path d="M53 24h25m-25 9h37m-37 9h29m-29 9h37m-37 9h17"/>
+        <circle cx="87" cy="66" r="16" class="glass"/><path d="m99 78 12 12M81 66h12m-6-6v12" stroke-width="3"/>
+      </svg>
+      <strong id="dropTitle" data-i18n="readerDrop">Drop a PDF or image here</strong>
+      <span id="help" data-i18n="readerStart"></span>
+      <span class="shortcut" id="shortcut"></span>
+    </button>
+    <p id="privacy" data-i18n="readerPrivacy"></p>
+  </section>
+  <div id="notice">
+    <p id="status" role="status" aria-live="polite"></p>
+    <button id="retry" type="button" data-i18n="retryAction" hidden>Retry</button>
+    <button id="cancel" type="button" data-i18n="cancelAction" hidden>Cancel</button>
+  </div>
+  <div id="workspace" hidden>
+    <section id="document" data-i18n-aria="readerPreview">
+      <div id="toolbar">
+        <span id="filename" dir="auto"></span>
+        <nav id="pages" hidden data-i18n-aria="readerPages">
+          <button id="prev" type="button" class="icon" data-i18n-title="readerPrev" data-i18n-aria="readerPrev">
+            <svg viewBox="0 0 20 20" aria-hidden="true"><path d="m12 5-5 5 5 5"/></svg>
+          </button>
+          <input id="pageNumber" data-i18n-aria="readerPageNumber" type="number" min="1" step="1" value="1">
+          <span id="pageTotal"></span>
+          <button id="next" type="button" class="icon" data-i18n-title="readerNext" data-i18n-aria="readerNext">
+            <svg viewBox="0 0 20 20" aria-hidden="true"><path d="m8 5 5 5-5 5"/></svg>
+          </button>
+        </nav>
+        <div id="zoom">
+          <button id="smaller" type="button" class="icon" data-i18n-aria="readerSmaller" data-i18n-title="readerSmaller">−</button>
+          <button id="fit" type="button" data-i18n-aria="readerFit" data-i18n-title="readerFit">100%</button>
+          <button id="larger" type="button" class="icon" data-i18n-aria="readerLarger" data-i18n-title="readerLarger">+</button>
+        </div>
+      </div>
+      <div id="preview" tabindex="0">
+        <div id="sheet" hidden><canvas id="canvas"></canvas><div id="regions"></div></div>
+        <img id="image" alt="" hidden>
+      </div>
+    </section>
+    <section id="reading" data-i18n-aria="readerResult">
+      <div id="ocrControls" hidden>
+        <label for="ocrLang" data-i18n="ocrLanguage">Recognition language</label>
+        <div class="row">
+          <select id="ocrLang"><option value="eng">English</option><option value="chi_sim">简体中文 + English</option><option value="jpn">日本語 + English</option></select>
+          <button id="recognize" type="button" data-i18n="ocrRead">Recognize</button>
+        </div>
+      </div>
+      <div class="row heading">
+        <h2><label for="source" data-i18n="readerOriginal">Original</label></h2>
+        <button id="showOcr" type="button" class="text" data-i18n="readerShowOcr" hidden>Scan this page</button>
+        <button id="copySource" type="button" class="text" data-i18n="panelCopy" disabled>Copy</button>
+      </div>
+      <textarea id="source" dir="auto" rows="5" spellcheck="false" data-i18n-placeholder="readerSourcePlaceholder"></textarea>
+      <div class="row action">
+        <button id="translate" type="button" class="primary" data-i18n="readerTranslate" disabled>Translate text</button>
+        <button id="fullPage" type="button" data-i18n="readerFull" hidden>Translate page</button>
+      </div>
+      <div class="row heading">
+        <h2 data-i18n="readerResult">Translation</h2>
+        <button id="copyResult" type="button" class="text" data-i18n="panelCopy" disabled>Copy</button>
+      </div>
+      <div id="result" dir="auto" aria-live="polite"></div>
+    </section>
+  </div>
+</main>
+<script type="module" src="reader.js"></script>
+</body>
+</html>
