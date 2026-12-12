@@ -3,119 +3,246 @@ import { translateText } from "@shared/translateText";
 import { showToast } from "@content/toast";
 
 export function isYouTubeVideo(url: URL): boolean {
-  return /^(?:www\.|m\.)?youtube\.com$/.test(url.hostname) && (url.pathname === "/watch" || url.pathname.startsWith("/shorts/"));
+  return /^(?:www\.|m\.)?youtube\.com$/.test(url.hostname) &&
+    (url.pathname === "/watch" || url.pathname.startsWith("/shorts/"));
+}
+
+function videoId(): string {
+  const url = new URL(location.href);
+  return url.pathname === "/watch" ? url.searchParams.get("v") ?? "" : url.pathname;
+}
+
+/** Shorts can leave several full players mounted, including a paused predecessor. */
+export function activeVideo(): HTMLVideoElement | null {
+  let selected: HTMLVideoElement | null = null;
+  let best = -1;
+  for (const video of document.querySelectorAll("video")) {
+    if (video.closest('[hidden],[aria-hidden="true"]')) continue;
+    const rect = video.getBoundingClientRect();
+    const width = Math.max(0, Math.min(innerWidth, rect.right) - Math.max(0, rect.left));
+    const height = Math.max(0, Math.min(innerHeight, rect.bottom) - Math.max(0, rect.top));
+    const score = width * height + (video.paused ? 0 : innerWidth * innerHeight) +
+      (video.closest("ytd-reel-video-renderer[is-active]") ? 2 * innerWidth * innerHeight : 0) +
+      (video.closest(".html5-video-player") ? 1 : 0);
+    if (score > best) { selected = video; best = score; }
+  }
+  return selected;
+}
+
+function cueText(cue: TextTrackCue): string {
+  const vtt = cue as VTTCue;
+  if (typeof vtt.getCueAsHTML === "function") return (vtt.getCueAsHTML().textContent ?? "").trim();
+  return (vtt.text ?? "").trim();
+}
+
+/** TextTrackCueList is ordered. Avoid copying an entire film's cues per frame. */
+export function upcoming(cues: TextTrackCueList, time: number): TextTrackCue | undefined {
+  let lo = 0, hi = cues.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1;
+    if (cues[mid].startTime <= time) lo = mid + 1;
+    else hi = mid;
+  }
+  const cue = cues[lo];
+  return cue && cue.startTime <= time + 8 ? cue : undefined;
+}
+
+function visibleCaption(player: HTMLElement): string {
+  const pieces: string[] = [];
+  for (const span of player.querySelectorAll<HTMLElement>(".ytp-caption-segment")) {
+    if (span.closest('[hidden],[aria-hidden="true"]')) continue;
+    const style = getComputedStyle(span);
+    if (style.visibility === "hidden" || style.display === "none") continue;
+    const value = span.textContent?.trim();
+    if (value) pieces.push(value);
+  }
+  return pieces.join(" ");
 }
 
 export class CaptionTranslator {
   private stopPlayback?: () => void;
   get active(): boolean { return Boolean(this.stopPlayback); }
-  stop(): void { this.stopPlayback?.(); this.stopPlayback = undefined; }
+
+  stop(): void {
+    const cancel = this.stopPlayback;
+    this.stopPlayback = undefined;
+    cancel?.();
+  }
 
   toggle(): boolean {
     if (this.active) { this.stop(); return false; }
-    const video = document.querySelector<HTMLVideoElement>(".html5-video-player video, video");
+    const video = activeVideo();
     if (!video || !isYouTubeVideo(new URL(location.href))) throw new Error(t("captionsVideoOnly"));
+    this.attach(video);
+    showToast(t("captionsOn"), "info", 3000);
+    return true;
+  }
+
+  private attach(video: HTMLVideoElement): void {
     const player = video.closest<HTMLElement>(".html5-video-player") ?? video.parentElement!;
     const overlay = document.createElement("div");
     overlay.dataset.lensUi = "captions";
+    overlay.setAttribute("translate", "no");
+    overlay.dir = "auto";
     overlay.className = "lens-captions";
     overlay.hidden = true;
     player.append(overlay);
 
     const cache = new Map<string, string>();
     const pending = new Map<string, AbortController>();
-    const pageUrl = location.href;
+    const page = videoId();
     let current = "", source = "", seeking = false, timer = 0;
     let activated: TextTrack | undefined, observedTrack: TextTrack | undefined;
-    let previousCaption = "";
-    const visibleCaption = () => Array.from(player.querySelectorAll(".ytp-caption-segment"))
-      .map(span => span.textContent).join(" ").trim();
+    let previousCaption = "", ignoreUntil = 0;
+    let failed = "", stalledPreview = "", lastWarning = 0, disposed = false;
+
     const paint = () => {
       const translated = cache.get(current);
-      overlay.textContent = translated ? (source ? source + "\n" : "") + translated : "";
+      const text = translated ? (source ? source + "\n" : "") + translated : "";
+      if (overlay.textContent !== text) overlay.textContent = text;
       overlay.hidden = !translated;
     };
-    const request = (text: string, lang: string) => {
-      if (!text || cache.has(text) || pending.has(text) || pending.size >= 3) return;
+    const abortPending = () => {
+      for (const controller of pending.values()) controller.abort();
+      pending.clear();
+    };
+    const request = (text: string, lang: string, preview = false) => {
+      if (!text || cache.has(text) || pending.has(text) || failed === text || (preview && text === stalledPreview)) return;
+      if (pending.size >= 2) {
+        if (preview) return;
+        const oldest = pending.keys().next().value!;
+        pending.get(oldest)?.abort();
+        pending.delete(oldest);
+      }
       const controller = new AbortController();
       pending.set(text, controller);
       void translateText(text, { sourceHint: lang, signal: controller.signal }).then(output => {
-        if (controller.signal.aborted) return;
+        if (controller.signal.aborted || disposed) return;
         if (cache.size >= 400) cache.delete(cache.keys().next().value!);
         cache.set(text, output);
         if (current === text) paint();
       }).catch(error => {
-        if (current === text && !controller.signal.aborted) { this.stop(); showToast(error.message, "error", 4500); }
+        if (controller.signal.aborted || disposed) return;
+        if (current !== text) { stalledPreview = text; return; }
+        if (error?.name === "AbortError" || [t("nativePackFailed"), t("nativeUnavailable"),
+          t("nativePairUnavailable"), t("toastNeedConfig")].includes(error?.message)) {
+          this.stop();
+        }
+        // Do not repeatedly request a failing cue on every timeupdate.
+        failed = text;
+        if (!lastWarning || Date.now() - lastWarning >= 8000) {
+          showToast(error?.message || t("toastFailed"), "error", 4500);
+          lastWarning = Date.now();
+        }
       }).finally(() => {
         if (pending.get(text) === controller) pending.delete(text);
-        if (overlay.isConnected && current && !cache.has(current) && !pending.has(current)) schedule();
       });
     };
+
     const refresh = () => {
+      clearTimeout(timer);
       timer = 0;
-      if (!video.isConnected || location.href !== pageUrl) { this.stop(); return; }
-      if (seeking) return;
+      if (disposed) return;
+      if (!video.isConnected || videoId() !== page || !isYouTubeVideo(new URL(location.href))) {
+        this.stop();
+        return;
+      }
+      if (seeking || video.seeking) return;
+      if (!overlay.isConnected) player.append(overlay);
+      const visible = visibleCaption(player);
       const tracks = Array.from(video.textTracks ?? []).filter(track => ["subtitles", "captions"].includes(track.kind));
       let track = tracks.find(item => item.mode === "showing") ?? tracks.find(item => item.mode === "hidden");
-      if (!track && tracks.length) { track = tracks[0]; track.mode = "hidden"; activated = track; }
+      if (!track && tracks.length && !visible) {
+        track = tracks[0];
+        track.mode = "hidden";
+        activated = track;
+      }
       if (track !== observedTrack) {
         observedTrack?.removeEventListener("cuechange", schedule);
         observedTrack = track;
         track?.addEventListener("cuechange", schedule);
+        abortPending();
+        cache.clear();
+        failed = "";
       }
-      const cueText = (cue: TextTrackCue) => typeof (cue as VTTCue).getCueAsHTML === "function"
-        ? ((cue as VTTCue).getCueAsHTML().textContent ?? "").trim() : "";
-      const visible = visibleCaption();
-      if (visible !== previousCaption) previousCaption = "";
+      if (visible !== previousCaption || Date.now() >= ignoreUntil) previousCaption = "";
+      const dom = visible !== previousCaption ? visible : "";
       const cues = Array.from(track?.activeCues ?? [])
         .filter(cue => cue.startTime <= video.currentTime && video.currentTime < cue.endTime)
         .map(cueText).filter(Boolean).join(" ");
-      // YouTube may leave the old DOM caption in place for a frame after seeked.
-      const text = cues || (visible !== previousCaption ? visible : "");
-      source = cues && track?.mode === "hidden" && visible !== cues ? cues : "";
+      // A hidden track may be in another language. Prefer the captions the
+      // viewer actually sees and prefetch only from the matching source.
+      const useTrack = Boolean(cues && (!dom || track?.mode === "showing"));
+      const text = useTrack ? cues : dom;
+      source = useTrack && track?.mode === "hidden" ? cues : "";
+      if (text !== current) {
+        failed = "";
+        stalledPreview = "";
+      }
       current = text;
       paint();
-      request(text, track?.language ?? "");
-      if (track?.cues && track.activeCues?.length && pending.size < 2) {
-        const next = Array.from(track.cues).find(cue => cue.startTime > video.currentTime && cue.startTime <= video.currentTime + 8);
-        if (next) request(cueText(next), track.language);
+      request(text, useTrack ? track?.language ?? "" : "");
+      if (useTrack && track?.cues && pending.size < 2) {
+        const next = upcoming(track.cues, video.currentTime);
+        if (next) request(cueText(next), track.language, true);
       }
     };
-    const schedule = () => { if (!timer) timer = window.setTimeout(refresh, 80); };
-    const onSeek = () => {
-      previousCaption = visibleCaption();
-      seeking = true; current = ""; paint();
-      for (const controller of pending.values()) controller.abort();
-      pending.clear();
+    const schedule = () => {
+      if (!timer && !disposed) timer = window.setTimeout(refresh, 85);
     };
-    const onSeeked = () => { seeking = false; refresh(); };
+    const onSeek = () => {
+      previousCaption = visibleCaption(player);
+      ignoreUntil = Date.now() + 600;
+      seeking = true;
+      current = "";
+      failed = "";
+      paint();
+      abortPending();
+    };
+    const onSeeked = () => {
+      seeking = false;
+      refresh();
+      if (previousCaption && !current && !disposed) timer = window.setTimeout(refresh, 620);
+    };
+    const reset = () => {
+      onSeek();
+      cache.clear();
+      seeking = false;
+      schedule();
+    };
     const observer = new MutationObserver(records => {
       if (records.some(record => !overlay.contains(record.target))) schedule();
     });
     observer.observe(player, { subtree: true, childList: true, characterData: true });
-    video.textTracks?.addEventListener("change", schedule);
-    video.textTracks?.addEventListener("addtrack", schedule);
-    video.addEventListener("timeupdate", schedule);
-    video.addEventListener("seeking", onSeek);
-    video.addEventListener("seeked", onSeeked);
     const onNavigate = () => this.stop();
-    document.addEventListener("yt-navigate-start", onNavigate);
+    const onPlaying = (event: Event) => {
+      if (event.target === video || !(event.target instanceof HTMLVideoElement)) return;
+      if (activeVideo() === event.target && videoId() === page) {
+        this.stop();
+        this.attach(event.target);
+      }
+    };
+    const listeners = new AbortController();
+    const { signal } = listeners;
+    video.textTracks?.addEventListener("change", schedule, { signal });
+    video.textTracks?.addEventListener("addtrack", schedule, { signal });
+    video.textTracks?.addEventListener("removetrack", schedule, { signal });
+    video.addEventListener("timeupdate", schedule, { signal });
+    video.addEventListener("seeking", onSeek, { signal });
+    video.addEventListener("seeked", onSeeked, { signal });
+    video.addEventListener("emptied", reset, { signal });
+    document.addEventListener("yt-navigate-start", onNavigate, { signal });
+    document.addEventListener("playing", onPlaying, { capture: true, signal });
     this.stopPlayback = () => {
-      observer.disconnect(); clearTimeout(timer); overlay.remove();
+      disposed = true;
+      listeners.abort();
+      observer.disconnect();
+      clearTimeout(timer);
+      overlay.remove();
       observedTrack?.removeEventListener("cuechange", schedule);
-      video.textTracks?.removeEventListener("change", schedule);
-      video.textTracks?.removeEventListener("addtrack", schedule);
-      video.removeEventListener("timeupdate", schedule);
-      video.removeEventListener("seeking", onSeek);
-      video.removeEventListener("seeked", onSeeked);
-      document.removeEventListener("yt-navigate-start", onNavigate);
       if (activated?.mode === "hidden") activated.mode = "disabled";
-      current = "";
-      for (const controller of pending.values()) controller.abort();
-      pending.clear();
+      abortPending();
     };
     refresh();
-    showToast(t("captionsOn"), "info", 3000);
-    return true;
   }
 }
