@@ -175,7 +175,7 @@
     "message": "Model"
   },
   "hintEndpoint": {
-    "message": "Anthropic: use the base URL (https://api.anthropic.com) and pick the Anthropic protocol. For Kimi/Moonshot use the Open Platform base URL, not Kimi Code /coding/v1."
+    "message": "Use the API base URL or the full chat endpoint. Check the request URL below before testing."
   },
   "hintApiKey": {
     "message": "Stored locally in this browser only and sent solely to your endpoint."
@@ -262,7 +262,7 @@
     "message": "Scroll trigger delay (ms)"
   },
   "labelMaxSegments": {
-    "message": "Max paragraphs per manual run"
+    "message": "Paragraphs per manual batch"
   },
   "labelConcurrency": {
     "message": "Max concurrent requests"
@@ -485,7 +485,7 @@
     "message": "Shortcuts: Alt+T translate/restore page · Alt+S translate selection. Assign the rest at chrome://extensions/shortcuts."
   },
   "setupHint": {
-    "message": "Chrome translation is selected. Try it on a secure webpage or use Test connection to check this device."
+    "message": "Chrome translates on your device. Try Test connection to check support. When prompted, download the language pack. To use a local server or a cloud provider, switch to Configured model above."
   },
   "popupNeedSetup": {
     "message": "Using Chrome on-device translation. Choose a model in Settings for more languages."
@@ -813,5 +813,44 @@
   },
   "modelsFailed": {
     "message": "Couldn’t load models. Check the service or enter a model ID manually."
+  },
+  "modelChoices": {
+    "message": "Choose from the returned models"
+  },
+  "modelPlaceholder": {
+    "message": "Enter a model ID or load the list"
+  },
+  "modelHint": {
+    "message": "Use the exact model ID available to your account. You can also type it manually."
+  },
+  "loadModels": {
+    "message": "Load models"
+  },
+  "modelsLoading": {
+    "message": "Loading available models…"
+  },
+  "modelsReady": {
+    "message": "Select a model or enter its ID, then test the connection."
+  },
+  "modelMissing": {
+    "message": "Enter a model ID or select an available model."
+  },
+  "apiKeyPlaceholder": {
+    "message": "Leave blank if the service doesn’t require a key"
+  },
+  "revealKey": {
+    "message": "Show"
+  },
+  "concealKey": {
+    "message": "Hide"
+  },
+  "providerCustom": {
+    "message": "Custom"
+  },
+  "localEndpointHint": {
+    "message": "Start the local server first. If you changed its port, edit the address above."
+  },
+  "serviceChanged": {
+    "message": "The service changed in another window. Reload settings before editing this connection."
   }
 }

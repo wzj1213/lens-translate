@@ -19,9 +19,7 @@
         </div>
       </header>
 
-      <p id="status" class="status" role="status"></p>
-
-      <div id="setupHint" class="banner" hidden></div>
+      <p id="status" class="status" role="status" aria-live="polite"></p>
 
 
       <div class="layout">
@@ -36,7 +34,6 @@
         <section class="panel" data-panel="access">
         <section class="card">
           <h2 data-i18n="sectionApi">Translation engine</h2>
-          <p class="muted" data-i18n="nativeHint"></p>
           <div class="grid">
           <label class="field span-2">
             <span data-i18n="engineLabel">Active engine</span>
@@ -45,6 +42,9 @@
               <option value="model" data-i18n="useModel">Configured model</option>
             </select>
           </label>
+          </div>
+          <div id="setupHint" class="banner" hidden></div>
+          <div id="modelFields" class="grid" hidden>
             <label class="field">
               <span data-i18n="labelProvider">Provider preset</span>
               <select id="provider" name="provider"></select>
@@ -59,18 +59,27 @@
             <label class="field span-2">
               <span data-i18n="labelEndpoint">Endpoint</span>
               <input id="endpoint" name="endpoint" type="url" placeholder="https://api.openai.com/v1" autocomplete="off" />
-              <small data-i18n="hintEndpoint"></small>
+              <small id="endpointHint" data-i18n="hintEndpoint"></small>
             </label>
-            <label class="field">
-              <span data-i18n="labelApiKey">API key</span>
-              <input id="apiKey" name="apiKey" type="password" placeholder="sk-..." autocomplete="off" />
+            <div class="field span-2">
+              <label for="apiKey" data-i18n="labelApiKey">API key</label>
+              <div class="inline">
+                <input id="apiKey" name="apiKey" type="password" autocomplete="off" spellcheck="false" data-i18n-placeholder="apiKeyPlaceholder">
+                <button id="revealKey" type="button" class="btn secondary small" data-i18n="revealKey" aria-pressed="false">Show</button>
+              </div>
               <small data-i18n="hintApiKey"></small>
-            </label>
-            <label class="field">
-              <span data-i18n="labelModel">Model</span>
-              <input id="model" name="model" type="text" list="modelList" placeholder="gpt-4o-mini" autocomplete="off" />
+            </div>
+            <div class="field span-2">
+              <label for="model" data-i18n="labelModel">Model</label>
+              <div class="inline">
+                <input id="model" name="model" type="text" list="modelList" data-i18n-placeholder="modelPlaceholder" spellcheck="false" autocomplete="off">
+                <button id="loadModels" type="button" class="btn secondary small" data-i18n="loadModels">Load models</button>
+              </div>
               <datalist id="modelList"></datalist>
-            </label>
+              <select id="modelChoices" data-i18n-aria="modelChoices" hidden></select>
+              <small id="modelHint" data-i18n="modelHint"></small>
+            </div>
+            <p class="connection-preview" id="requestPreview" dir="auto"></p>
           </div>
         </section>
         </section>

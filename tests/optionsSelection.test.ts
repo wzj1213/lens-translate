@@ -18,12 +18,15 @@ it("preserves rules saved by the popup while the options form was already open",
   document.dispatchEvent(new Event("DOMContentLoaded"));
   const model = document.getElementById("model") as HTMLInputElement;
   await vi.waitFor(() => expect(model.value).toBe("initial-model"));
-  saved = normalizeSettings({ ...saved, selectionToolbarRules: [{ origin: "http://example.test:8080", mode: "manual" }] });
+  saved = normalizeSettings({ ...saved, targetLang: "日本語", displayMode: "replace", siteRules: [{ host: "other.test", mode: "never" }], selectionToolbarRules: [{ origin: "http://example.test:8080", mode: "manual" }] });
   model.value = "updated-model";
   const form = document.getElementById("settingsForm") as HTMLFormElement;
   expect(form.checkValidity()).toBe(true);
   (document.getElementById("saveButton") as HTMLButtonElement).click();
   await vi.waitFor(() => expect(set).toHaveBeenCalledOnce());
   expect(saved.model).toBe("updated-model");
+  expect(saved.siteRules).toEqual([{ host: "other.test", mode: "never" }]);
+  expect(saved.targetLang).toBe("日本語");
+  expect(saved.displayMode).toBe("replace");
   expect(saved.selectionToolbarRules).toEqual([{ origin: "http://example.test:8080", mode: "manual" }]);
 });

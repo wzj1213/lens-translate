@@ -1,7 +1,7 @@
-import { nativeTranslate } from "@shared/nativeTranslator";
+import { languageTag, nativeTranslate } from "@shared/nativeTranslator";
 import { DEFAULT_SETTINGS, PROVIDER_PRESETS, TARGET_LANGUAGES } from "@shared/constants";
 import { applyI18n, t } from "@shared/i18n";
-import { httpOrigin } from "@shared/endpoint";
+import { httpOrigin, normalizeEndpoint } from "@shared/endpoint";
 import { exportSettings, importSettings } from "./backup";
 import { sendToRuntime } from "@shared/messaging";
 import { loadSettings, normalizeSettings, saveSettings } from "@shared/settings";
@@ -12,6 +12,9 @@ const form = document.getElementById("settingsForm") as HTMLFormElement;
 const statusEl = document.getElementById("status") as HTMLElement;
 let currentRules: SiteRule[] = [];
 let keyOrigin = "";
+let baseline: Settings;
+let requestId = 0;
+let nativeTest: AbortController | null = null;
 
 function $(id: string): HTMLInputElement & HTMLSelectElement & HTMLTextAreaElement {
   return document.getElementById(id) as never;
@@ -21,6 +24,7 @@ document.addEventListener("DOMContentLoaded", init);
 
 async function init(): Promise<void> {
   applyI18n();
+  document.documentElement.lang = chrome.i18n.getUILanguage?.() || "en";
   populateProviders();
   populateDatalist("langList", TARGET_LANGUAGES);
 
@@ -33,9 +37,26 @@ async function init(): Promise<void> {
 
   setupNav();
   form.addEventListener("submit", onSave);
-  $("endpoint").addEventListener("input", () => {
-    if ($("endpoint").value.trim()) $("engine").value = "model";
+  $("engine").addEventListener("change", updateSetupHint);
+  $("endpoint").addEventListener("input", clearModelChoices);
+  $("protocol").addEventListener("change", clearModelChoices);
+  $("apiKey").addEventListener("input", clearModelChoices);
+  $("loadModels").addEventListener("click", () => void onListModels());
+  $("modelChoices").addEventListener("change", () => {
+    if ($("modelChoices").value) $("model").value = $("modelChoices").value;
   });
+  $("revealKey").addEventListener("click", () => showKey($("apiKey").getAttribute("type") === "password"));
+  window.addEventListener("blur", () => showKey(false));
+  window.addEventListener("pagehide", () => nativeTest?.abort());
+  form.addEventListener("input", () => {
+    nativeTest?.abort();
+    if (!nativeTest) setStatus("", "info");
+  });
+  form.addEventListener("invalid", event => {
+    if (!(event.target instanceof HTMLElement)) return;
+    const panel = event.target.closest<HTMLElement>("[data-panel]");
+    if (panel) document.querySelector<HTMLButtonElement>('[data-target="' + panel.dataset.panel + '"]')?.click();
+  }, true);
   $("provider").addEventListener("change", onProviderChange);
   $("endpoint").addEventListener("change", syncKeyOrigin);
   $("apiKey").addEventListener("input", () => { keyOrigin = httpOrigin($("endpoint").value); });
@@ -54,7 +75,7 @@ function populateProviders(): void {
   for (const preset of Object.values(PROVIDER_PRESETS)) {
     select.append(new Option(preset.name, preset.id));
   }
-  select.append(new Option("Custom", "custom"));
+  select.append(new Option(t("providerCustom"), "custom"));
 }
 
 function populateDatalist(id: string, values: readonly string[]): void {
@@ -75,17 +96,23 @@ function onProviderChange(): void {
     }
     populateDatalist("modelList", preset.models);
   }
-  // "custom" keeps whatever protocol the user picked.
   syncKeyOrigin();
+  clearModelChoices();
+  updateSetupHint();
 }
 
 function syncKeyOrigin(): void {
   const origin = httpOrigin($("endpoint").value);
-  if (keyOrigin && keyOrigin !== origin) $("apiKey").value = "";
+  if (keyOrigin && keyOrigin !== origin && $("apiKey").value) {
+    $("apiKey").value = "";
+    showKey(false);
+  }
   keyOrigin = origin;
 }
 
 function fillForm(settings: Settings): void {
+  baseline = settings;
+  showKey(false);
   keyOrigin = httpOrigin(settings.endpoint);
   for (const [key, value] of Object.entries(settings)) {
     if (key === "siteRules") continue;
@@ -94,9 +121,8 @@ function fillForm(settings: Settings): void {
     if (input.type === "checkbox") input.checked = Boolean(value);
     else input.value = String(value);
   }
-  const preset = Object.values(PROVIDER_PRESETS).find((p) => p.id === settings.provider);
-  populateDatalist("modelList", preset?.models ?? []);
-  updateSetupHint(settings);
+  clearModelChoices();
+  updateSetupHint();
 }
 
 function readForm(): Record<string, unknown> {
@@ -108,29 +134,129 @@ function readForm(): Record<string, unknown> {
     if (!input) continue;
     data[key] = input.type === "checkbox" ? input.checked : input.value;
   }
-  data.siteRules = currentRules;
   return data;
+}
+
+function showKey(visible: boolean): void {
+  const input = document.getElementById("apiKey") as HTMLInputElement;
+  input.type = visible ? "text" : "password";
+  $("revealKey").textContent = t(visible ? "concealKey" : "revealKey");
+  $("revealKey").setAttribute("aria-pressed", String(visible));
+}
+
+function previewEndpoint(): void {
+  const endpoint = $("endpoint").value.trim();
+  let preview = "";
+  if (httpOrigin(endpoint)) {
+    const url = new URL(normalizeEndpoint(endpoint, $("protocol").value as Settings["protocol"]));
+    preview = "POST " + url.origin + url.pathname;
+  }
+  $("requestPreview").textContent = preview;
+}
+
+function clearModelChoices(): void {
+  requestId++;
+  $("modelChoices").hidden = true;
+  $("modelChoices").replaceChildren();
+  $("loadModels").disabled = false;
+  const id = $("provider").value as ProviderId;
+  const preset = id === "custom" ? null : PROVIDER_PRESETS[id];
+  populateDatalist("modelList", preset?.models ?? []);
+  $("modelHint").textContent = t("modelHint");
+  $("endpointHint").textContent = t(id === "ollama" || id === "lmstudio" ? "localEndpointHint" : "hintEndpoint");
+  previewEndpoint();
+}
+
+async function onListModels(): Promise<void> {
+  syncKeyOrigin();
+  const endpoint = $("endpoint").value.trim();
+  if (!httpOrigin(endpoint)) { invalid("endpoint", "invalidEndpoint"); return; }
+  const id = ++requestId;
+  $("loadModels").disabled = true;
+  $("modelHint").textContent = t("modelsLoading");
+  const settings = { endpoint, protocol: $("protocol").value as Settings["protocol"], apiKey: $("apiKey").value.trim() };
+  try {
+    const response = await sendToRuntime<{ ok: boolean; models?: string[]; error?: string }>({ type: "LIST_MODELS", settings });
+    if (id !== requestId) return;
+    if (!response?.ok || !response.models?.length) throw new Error(response?.error || t("modelsEmpty"));
+    const models = response.models;
+    const choices = $("modelChoices") as HTMLSelectElement;
+    populateDatalist("modelList", models);
+    choices.replaceChildren(new Option(t("modelChoices"), ""), ...models.map(model => new Option(model, model)));
+    if (models.length === 1 && !$("model").value.trim()) $("model").value = models[0];
+    choices.value = models.includes($("model").value) ? $("model").value : "";
+    choices.hidden = false;
+    $("modelHint").textContent = t("modelsReady");
+    choices.focus();
+  } catch (error) {
+    if (id === requestId) $("modelHint").textContent = error instanceof Error ? error.message : t("modelsFailed");
+  } finally {
+    if (id === requestId) $("loadModels").disabled = false;
+  }
+}
+
+function invalid(field: string, key: string): false {
+  document.querySelector<HTMLButtonElement>('[data-target="access"]')?.click();
+  setStatus(t(key), "error");
+  $(field).focus();
+  return false;
+}
+
+function validConnection(): boolean {
+  if ($("engine").value !== "model") return true;
+  if (!httpOrigin($("endpoint").value)) return invalid("endpoint", "invalidEndpoint");
+  if (!$("model").value.trim()) return invalid("model", "modelMissing");
+  return true;
 }
 
 async function onSave(event: Event): Promise<void> {
   event.preventDefault();
-  // Preserve preferences managed by the popup, including per-origin selection rules.
-  const settings = normalizeSettings({ ...(await loadSettings()), ...readForm() });
-  await saveSettings(settings);
-  updateSetupHint(settings);
-  applyDocTheme(settings.theme);
-  setStatus(t("statusSaved"), "success");
+  if (!validConnection()) return;
+  $("saveButton").disabled = true;
+  try {
+    // Use the latest stored values for controls that the user did not change.
+    // Connection fields travel as one group, so a stale key cannot cross origins.
+    const raw = readForm();
+    const next = normalizeSettings(raw);
+    const latest = await loadSettings();
+    const changes: Record<string, unknown> = {};
+    const connection = ["endpoint", "protocol", "provider", "apiKey", "model"] as const;
+    for (const name of Object.keys(raw) as (keyof Settings)[]) {
+      if (next[name] !== baseline[name]) changes[name] = next[name];
+    }
+    if (connection.some(name => name in changes)) {
+      if (connection.some(name => latest[name] !== baseline[name] && latest[name] !== next[name])) {
+        setStatus(t("serviceChanged"), "error");
+        return;
+      }
+      for (const name of connection) changes[name] = next[name];
+    }
+    const settings = normalizeSettings({ ...latest, ...changes });
+    await saveSettings(settings);
+    currentRules = settings.siteRules;
+    fillForm(settings);
+    renderRules();
+    applyDocTheme(settings.theme);
+    setStatus(t("statusSaved"), "success");
+  } catch (error) {
+    setStatus(error instanceof Error ? error.message : t("toastFailed"), "error");
+  } finally { $("saveButton").disabled = false; }
 }
 
 async function onTest(): Promise<void> {
+  if (!validConnection()) return;
+  const test = new AbortController();
+  nativeTest?.abort();
+  nativeTest = test;
   const button = document.getElementById("testButton") as HTMLButtonElement;
   const settings = normalizeSettings(readForm() as unknown as Partial<Settings>);
   button.disabled = true;
   setStatus(t("statusTesting"), "info");
   try {
     if (settings.engine === "chrome") {
-      const sample = settings.targetLang === "English" || settings.targetLang === "en" ? "Bonjour tout le monde." : "Hello, this is a connection test.";
-      const result = await nativeTranslate(sample, settings.targetLang, sample.startsWith("Bonjour") ? "fr" : "en");
+      const sample = languageTag(settings.targetLang) === "en" ? "Bonjour tout le monde." : "Hello, this is a connection test.";
+      const result = await nativeTranslate(sample, settings.targetLang, sample.startsWith("Bonjour") ? "fr" : "en", test.signal);
+      if (test.signal.aborted) return;
       setStatus(t("testOk", result), "success");
       return;
     }
@@ -138,12 +264,17 @@ async function onTest(): Promise<void> {
       type: "TEST_CONNECTION",
       settings,
     });
-    if (!response?.ok) throw new Error(response?.error || "Test failed.");
+    if (test.signal.aborted) return;
+    if (!response?.ok) throw new Error(response?.error || t("toastFailed"));
     setStatus(t("testOk", response.result ?? ""), "success");
   } catch (error) {
-    setStatus(error instanceof Error ? error.message : "Test failed.", "error");
+    if (!test.signal.aborted) setStatus(error instanceof Error ? error.message : t("toastFailed"), "error");
   } finally {
-    button.disabled = false;
+    if (nativeTest === test) {
+      nativeTest = null;
+      if (test.signal.aborted) setStatus("", "info");
+      button.disabled = false;
+    }
   }
 }
 
@@ -267,11 +398,16 @@ async function onImport(event: Event): Promise<void> {
 
 // --- Helpers ---
 
-function updateSetupHint(settings: Settings): void {
-  const banner = document.getElementById("setupHint") as HTMLElement;
-  const configured = settings.engine === "model";
-  banner.hidden = configured;
-  if (!configured) banner.textContent = t("setupHint");
+function updateSetupHint(): void {
+  const model = $("engine").value === "model";
+  $("setupHint").hidden = model;
+  $("setupHint").textContent = t("setupHint");
+  $("modelFields").hidden = !model;
+  $("endpoint").disabled = !model;
+  if (!model) {
+    showKey(false);
+    clearModelChoices();
+  }
 }
 
 function applyDocTheme(theme: ThemeMode): void {

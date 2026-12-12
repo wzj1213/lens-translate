@@ -175,7 +175,7 @@
     "message": "Model"
   },
   "hintEndpoint": {
-    "message": "Anthropic：填基础地址（https://api.anthropic.com）并选择 Anthropic 协议。Kimi/Moonshot 请使用 Open Platform 地址，不要使用 Kimi Code 的 /coding/v1。"
+    "message": "填写接口基础地址或完整对话地址，测试前可在下方核对请求路径。"
   },
   "hintApiKey": {
     "message": "仅保存在本浏览器本地，且只发送到你配置的接口。"
@@ -262,7 +262,7 @@
     "message": "滚动触发延迟（毫秒）"
   },
   "labelMaxSegments": {
-    "message": "每次手动翻译最多段落"
+    "message": "手动翻译每轮段落数"
   },
   "labelConcurrency": {
     "message": "最大并发请求数"
@@ -485,7 +485,7 @@
     "message": "快捷键：Alt+T 翻译/还原页面 · Alt+S 翻译选中。其余可在 chrome://extensions/shortcuts 设置。"
   },
   "setupHint": {
-    "message": "当前使用 Chrome 内置翻译。可在安全网页上试用，或点「测试连接」检查本机支持情况。"
+    "message": "Chrome 在本机翻译，无需 API Key。点击「测试连接」检查支持情况，首次使用时按提示下载语言包。要用 Ollama 或云端服务，请在上方切换到模型模式。"
   },
   "popupNeedSetup": {
     "message": "当前使用 Chrome 本机翻译。可在设置中配置模型，支持更多语言。"
@@ -813,5 +813,44 @@
   },
   "modelsFailed": {
     "message": "无法读取列表，请检查服务，或手动填写模型 ID。"
+  },
+  "modelChoices": {
+    "message": "从服务返回的模型中选择"
+  },
+  "modelPlaceholder": {
+    "message": "输入模型 ID 或读取列表"
+  },
+  "modelHint": {
+    "message": "可读取当前接口的模型列表，也可以手动填写可用的模型 ID。"
+  },
+  "loadModels": {
+    "message": "读取模型列表"
+  },
+  "modelsLoading": {
+    "message": "正在读取可用模型…"
+  },
+  "modelsReady": {
+    "message": "请选择模型或手动填写模型 ID，再测试连接。"
+  },
+  "modelMissing": {
+    "message": "请先输入模型 ID，或从可用列表中选择。"
+  },
+  "apiKeyPlaceholder": {
+    "message": "无需密钥的服务可留空"
+  },
+  "revealKey": {
+    "message": "显示"
+  },
+  "concealKey": {
+    "message": "隐藏"
+  },
+  "providerCustom": {
+    "message": "自定义"
+  },
+  "localEndpointHint": {
+    "message": "先启动本机模型服务。如果修改过端口，请一并修改上方地址。"
+  },
+  "serviceChanged": {
+    "message": "另一个窗口已修改接口配置，请刷新设置页后再编辑这组连接信息。"
   }
 }
