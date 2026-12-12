@@ -1,74 +1,75 @@
 <!doctype html>
 <html lang="en">
-  <head>
-    <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title data-i18n="appName">Lens Translate</title>
-    <link rel="stylesheet" href="popup.css" />
-  </head>
-  <body>
-    <main class="popup">
-      <header>
-        <h1 data-i18n="appName">Lens Translate</h1>
-        <button id="openOptions" class="icon-button" type="button" data-i18n-title="openOptions" title="Settings">⚙</button>
-      </header>
-
-      <div class="actions">
-        <button id="translatePage" class="primary" type="button" data-i18n="translatePage">Translate this page</button>
-        <div class="row">
-          <button id="translateSelection" class="secondary" type="button" data-i18n="translateSelection">Translate selection</button>
-          <button id="restoreOriginal" class="secondary" type="button" data-i18n="restoreOriginal">Restore</button>
-        </div>
-      </div>
-
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title data-i18n="appName">Lens Translate</title>
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <main class="popup">
+    <header>
+      <img src="icons/icon-48.png" alt="" width="26" height="26">
+      <h1 data-i18n="appName">Lens Translate</h1>
+      <button id="openOptions" type="button" data-i18n-title="openOptions" data-i18n-aria="openOptions">
+        <span class="muted" id="engine"></span>
+        <svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="3"/><path d="m8 2-.5 1.8-2 .9-2-.5-1.7 3L3 8.6v2.8l-1.2 1.4 1.7 3 2-.5 2 .9L8 18h4l.5-1.8 2-.9 2 .5 1.7-3-1.2-1.4V8.6l1.2-1.4-1.7-3-2 .5-2-.9L12 2Z"/></svg>
+      </button>
+    </header>
+    <label class="field" for="targetLang">
+      <span class="field-label" data-i18n="labelTargetLang">Reading language</span>
+      <select id="targetLang"></select>
+    </label>
+    <div class="actions">
       <div class="row">
-        <button id="openReader" class="secondary" type="button" data-i18n="openReader">PDF &amp; image reader</button>
-        <button id="captions" class="secondary" type="button" data-i18n="captionsStart" hidden>Bilingual captions</button>
+        <button id="translatePage" class="primary" type="button" data-i18n="translatePage">Translate this page</button>
+        <button id="stopTranslation" class="danger" type="button" data-i18n="stopTranslation" hidden>Stop</button>
       </div>
-
-      <section class="selection-policy" aria-labelledby="selectionPolicyLabel">
-        <div class="selection-heading">
-          <span id="selectionPolicyLabel" class="field-label" data-i18n="selectionToolbarLabel">Selection toolbar on this site</span>
-          <span id="selectionScope" class="selection-scope"></span>
-        </div>
-        <div class="segmented selection-modes" id="selectionToolbarMode" role="group" data-i18n-aria="selectionToolbarLabel" aria-describedby="selectionHint">
-          <button type="button" data-selection-mode="auto" aria-pressed="false" data-i18n="selectionToolbarAuto">Auto</button>
-          <button type="button" data-selection-mode="manual" aria-pressed="false" data-i18n="selectionToolbarManual">Manual</button>
-          <button type="button" data-selection-mode="off" aria-pressed="false" data-i18n="selectionToolbarOff">Off</button>
-        </div>
-        <p id="selectionHint" class="selection-hint"></p>
-        <button id="showSelectionToolbar" class="secondary" type="button" data-i18n="cmdSelectionToolbar">Open selection toolbar</button>
-      </section>
-
-      <div class="panel">
-        <div class="field">
-          <span class="field-label" data-i18n="labelDisplayMode">Display mode</span>
-          <div class="segmented" id="displayMode" role="group" data-i18n-aria="labelDisplayMode">
-            <button type="button" data-mode="bilingual" data-i18n="displayBilingual">Bilingual</button>
-            <button type="button" data-mode="replace" data-i18n="displayReplace">Translation only</button>
-          </div>
-        </div>
-
-        <button id="toggleAuto" class="switch" type="button" role="switch" aria-checked="false">
-          <span class="switch-text">
-            <span data-i18n="autoTranslate">Auto-translate</span>
-            <span id="autoScope" class="switch-sub muted" data-i18n="thisSite">This site</span>
-          </span>
-          <span class="track" aria-hidden="true"><span class="thumb"></span></span>
-        </button>
-
-        <button id="toggleBubble" class="switch" type="button" role="switch" aria-checked="true">
-          <span class="switch-text">
-            <span data-i18n="floatingBubble">Floating button</span>
-          </span>
-          <span class="track" aria-hidden="true"><span class="thumb"></span></span>
-        </button>
+      <div class="row" id="recovery" hidden>
+        <button id="retryFailed" type="button" hidden>Retry</button>
+        <button id="resumeAuto" type="button" data-i18n="resumeAuto" hidden>Resume auto-translation</button>
       </div>
-
-      <button id="stopTranslation" class="danger" type="button" data-i18n="stopTranslation">Stop</button>
-
-      <p id="status" class="status" role="status"></p>
-    </main>
-    <script src="popup.js"></script>
-  </body>
+      <div class="row">
+        <button id="translateSelection" type="button" data-i18n="translateSelection">Translate selection</button>
+        <button id="openReader" type="button" data-i18n="openReader">PDF &amp; image reader</button>
+      </div>
+      <button id="captions" type="button" data-i18n="captionsStart" hidden>Bilingual captions</button>
+    </div>
+    <section class="panel" data-i18n-aria="labelDisplayMode">
+      <div class="field">
+        <span class="field-label" data-i18n="labelDisplayMode">Display mode</span>
+        <div class="segmented" id="displayMode" role="group" data-i18n-aria="labelDisplayMode">
+          <button type="button" data-mode="bilingual" data-i18n="displayBilingual">Bilingual</button>
+          <button type="button" data-mode="replace" data-i18n="displayReplace">Translation only</button>
+        </div>
+      </div>
+      <button id="toggleAuto" class="switch" type="button" role="switch" aria-checked="false">
+        <span class="switch-text">
+          <span data-i18n="autoTranslate">Auto-translate</span>
+          <span id="autoScope" class="switch-sub muted"></span>
+        </span>
+        <span class="track" aria-hidden="true"><span class="thumb"></span></span>
+      </button>
+      <button id="toggleBubble" class="switch" type="button" role="switch" aria-checked="true">
+        <span class="switch-text" data-i18n="floatingBubble">Floating button</span>
+        <span class="track" aria-hidden="true"><span class="thumb"></span></span>
+      </button>
+    </section>
+    <section class="selection-policy" aria-labelledby="selectionPolicyLabel">
+      <div class="selection-heading">
+        <span id="selectionPolicyLabel" class="field-label" data-i18n="selectionToolbarLabel">Selection toolbar on this site</span>
+        <span id="selectionScope" class="muted"></span>
+      </div>
+      <div class="segmented selection-modes" id="selectionToolbarMode" role="group" data-i18n-aria="selectionToolbarLabel" aria-describedby="selectionHint">
+        <button type="button" data-selection-mode="auto" aria-pressed="false" data-i18n="selectionToolbarAuto">Auto</button>
+        <button type="button" data-selection-mode="manual" aria-pressed="false" data-i18n="selectionToolbarManual">Manual</button>
+        <button type="button" data-selection-mode="off" aria-pressed="false" data-i18n="selectionToolbarOff">Off</button>
+      </div>
+      <p id="selectionHint" class="selection-hint"></p>
+      <button id="showSelectionToolbar" type="button" data-i18n="cmdSelectionToolbar" hidden>Open selection toolbar</button>
+    </section>
+    <p id="status" class="status" role="status"></p>
+  </main>
+  <script src="popup.js"></script>
+</body>
 </html>

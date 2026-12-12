@@ -527,13 +527,13 @@
     "message": "Off"
   },
   "selectionToolbarAutoHint": {
-    "message": "Show when text is selected; stay out of editable areas."
+    "message": "Appears after selection, except while editing."
   },
   "selectionToolbarManualHint": {
-    "message": "Select text, then use the button below or the context menu. A shortcut can be assigned in Chrome."
+    "message": "Select text, then open the toolbar here or by right-clicking."
   },
   "selectionToolbarOffHint": {
-    "message": "Hide the selection toolbar on this site. You can still translate a selection with the keyboard shortcut."
+    "message": "You can still translate selections with the shortcut."
   },
   "selectionToolbarSaved": {
     "message": "Saved for this site only"
@@ -786,5 +786,23 @@
   },
   "readerShowOcr": {
     "message": "Scan this page"
+  },
+  "popupNative": {
+    "message": "On device"
+  },
+  "moreLanguages": {
+    "message": "More languages…"
+  },
+  "targetUpdated": {
+    "message": "Language saved. Translate again to apply it to this page."
+  },
+  "readThisPdf": {
+    "message": "Open this PDF in Lens"
+  },
+  "retryFailed": {
+    "message": "Retry failed passages"
+  },
+  "resumeAuto": {
+    "message": "Resume on this page"
   }
 }

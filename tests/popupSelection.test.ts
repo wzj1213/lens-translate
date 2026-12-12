@@ -35,10 +35,19 @@ it("saves the popup's site mode, preserves other settings, and explicitly opens 
     { origin: "http://example.test:8080", mode: "manual" },
   ]);
   expect(saved.model).toBe("configured-model");
+  expect(document.getElementById("showSelectionToolbar")?.hidden).toBe(false);
   (document.getElementById("showSelectionToolbar") as HTMLButtonElement).click();
   await vi.waitFor(() => expect(sendMessage).toHaveBeenCalledWith(1, { type: "LENS_COMMAND", command: "SHOW_SELECTION_TOOLBAR" }));
   await clickMode("off", 2);
   expect((document.getElementById("showSelectionToolbar") as HTMLButtonElement).disabled).toBe(true);
   await clickMode("auto", 3);
   expect(saved.selectionToolbarRules).toEqual([{ origin: "http://example.test:8081", mode: "off" }]);
+  expect(document.getElementById("showSelectionToolbar")?.hidden).toBe(true);
+  const select = document.querySelector<HTMLSelectElement>("#targetLang")!;
+  select.value = "日本語";
+  select.dispatchEvent(new Event("change"));
+  await vi.waitFor(() => expect(saved.targetLang).toBe("日本語"));
+  expect(saved.model).toBe("configured-model");
+  expect(saved.selectionToolbarRules[0]?.mode).toBe("off");
+  expect(document.getElementById("stopTranslation")?.hidden).toBe(true);
 });

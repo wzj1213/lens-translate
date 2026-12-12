@@ -527,13 +527,13 @@
     "message": "关闭"
   },
   "selectionToolbarAutoHint": {
-    "message": "选中文字时显示；在可编辑区域内不自动弹出。"
+    "message": "选中文字时显示，在编辑框内不自动弹出。"
   },
   "selectionToolbarManualHint": {
-    "message": "选中文字后，用下方按钮或右键菜单打开。也可在扩展快捷键中设置。"
+    "message": "选中文字后，用下方按钮或右键菜单打开。"
   },
   "selectionToolbarOffHint": {
-    "message": "在本站隐藏划词工具条。仍可用快捷键翻译选中的文字。"
+    "message": "仍可用快捷键翻译选中文字。"
   },
   "selectionToolbarSaved": {
     "message": "已保存，仅对本站生效"
@@ -786,5 +786,23 @@
   },
   "readerShowOcr": {
     "message": "识别本页图片"
+  },
+  "popupNative": {
+    "message": "本机翻译"
+  },
+  "moreLanguages": {
+    "message": "更多语言…"
+  },
+  "targetUpdated": {
+    "message": "语言已保存，点击翻译即可使用新语言。"
+  },
+  "readThisPdf": {
+    "message": "用 Lens 打开此 PDF"
+  },
+  "retryFailed": {
+    "message": "重试失败段落"
+  },
+  "resumeAuto": {
+    "message": "恢复本页自动翻译"
   }
 }
