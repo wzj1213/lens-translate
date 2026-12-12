@@ -2,7 +2,7 @@ import { languageTag, nativeTranslate } from "@shared/nativeTranslator";
 import { DEFAULT_SETTINGS, PROVIDER_PRESETS, TARGET_LANGUAGES } from "@shared/constants";
 import { applyI18n, t } from "@shared/i18n";
 import { httpOrigin, normalizeEndpoint } from "@shared/endpoint";
-import { exportSettings, importSettings } from "./backup";
+import { MAX_BACKUP_BYTES, exportSettings, importSettings } from "./backup";
 import { sendToRuntime } from "@shared/messaging";
 import { editSettings, loadSettings, normalizeSettings } from "@shared/settings";
 import { setupSites } from "./sites";
@@ -65,6 +65,8 @@ async function init(): Promise<void> {
   document.getElementById("exportBtn")!.addEventListener("click", onExport);
   document.getElementById("importBtn")!.addEventListener("click", () => $("importFile").click());
   $("importFile").addEventListener("change", onImport);
+  $("applyImport").addEventListener("click", applyImport);
+  $("cancelImport").addEventListener("click", hidePreview);
 }
 
 function populateProviders(): void {
@@ -101,7 +103,7 @@ function onProviderChange(): void {
 
 function syncKeyOrigin(): void {
   const origin = httpOrigin($("endpoint").value);
-  if (keyOrigin && keyOrigin !== origin && $("apiKey").value) {
+  if (keyOrigin !== origin && $("apiKey").value) {
     $("apiKey").value = "";
     showKey(false);
   }
@@ -301,17 +303,30 @@ async function onClearCache(): Promise<void> {
 
 // --- Import / export ---
 
-function onExport(): void {
+async function onExport(): Promise<void> {
   const includeKey = $("exportKey").checked;
-  void loadSettings().then((settings) => {
-    const blob = new Blob([JSON.stringify(exportSettings(settings, includeKey), null, 2)], { type: "application/json" });
+  $("exportKey").checked = false;
+  try {
+    const settings = exportSettings(await loadSettings(), includeKey);
+    const blob = new Blob([JSON.stringify(settings, null, 2)], { type: "application/json" });
+    if (blob.size > MAX_BACKUP_BYTES) { setStatus(t("largeBackup"), "error"); return; }
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
     a.download = "lens-settings.json";
     a.click();
-    URL.revokeObjectURL(url);
-  });
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  } catch {
+    setStatus(t("exportFail"), "error");
+  }
+}
+
+let pendingBackup: unknown;
+let previewGeneration = 0;
+function hidePreview(): void {
+  previewGeneration++;
+  pendingBackup = undefined;
+  $("backupPreview").hidden = true;
 }
 
 async function onImport(event: Event): Promise<void> {
@@ -319,8 +334,36 @@ async function onImport(event: Event): Promise<void> {
   const file = input.files?.[0];
   input.value = "";
   if (!file) return;
+  hidePreview();
+  const generation = previewGeneration;
+  if (file.size > MAX_BACKUP_BYTES) { setStatus(t("largeBackup"), "error"); return; }
   try {
-    const data: unknown = JSON.parse(await file.text());
+    const data: unknown = JSON.parse((await file.text()).replace(/^\uFEFF/, ""));
+    const current = await loadSettings();
+    if (generation !== previewGeneration) return;
+    const settings = importSettings(data, current);
+    pendingBackup = data;
+    $("previewEngine").textContent = t(settings.engine === "chrome" ? "useNative" : "useModel");
+    $("previewService").textContent = httpOrigin(settings.endpoint) || "—";
+    $("previewKey").textContent = t(!settings.apiKey ? "previewNoKey" :
+      Object.hasOwn(data as object, "apiKey") ? "previewUseKey" : "previewKeepKey");
+    $("previewAuto").textContent = t(settings.autoTranslateEnabled ? "previewOn" : "previewOff");
+    const siteCount = settings.siteRules.length + settings.selectionToolbarRules.length;
+    const always = settings.siteRules.filter(rule => rule.mode === "always").map(rule => rule.host);
+    $("previewSites").textContent = String(siteCount) + (always.length ? " · " + t("ruleAlways") + " · " + always.join(", ") : "");
+    $("backupPreview").hidden = false;
+    $("cancelImport").focus();
+    setStatus("", "info");
+  } catch {
+    if (generation === previewGeneration) setStatus(t("importFail"), "error");
+  }
+}
+
+async function applyImport(): Promise<void> {
+  if (!pendingBackup) return;
+  const data = pendingBackup;
+  hidePreview();
+  try {
     const settings = await editSettings(latest => importSettings(data, latest));
     fillForm(settings);
     applyDocTheme(settings.theme);

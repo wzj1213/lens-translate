@@ -362,7 +362,7 @@
     "message": "配置已导入。"
   },
   "importFail": {
-    "message": "无法读取该配置文件。"
+    "message": "请使用有效的 Lens 配置 JSON 文件。"
   },
   "toastSubmitted": {
     "message": "已提交 $N$ 段，开始翻译…",
@@ -882,5 +882,44 @@
   },
   "sitesNotFound": {
     "message": "没有匹配的站点。"
+  },
+  "backupHint": {
+    "message": "导出已保存的配置和站点规则。默认会去掉 API Key 和网址中的常见令牌参数。分享前请检查自定义网址和术语表。"
+  },
+  "previewTitle": {
+    "message": "核对备份"
+  },
+  "previewWarning": {
+    "message": "导入会替换当前设置和规则。请核对接收译文请求的域名，只导入可信的文件。"
+  },
+  "previewKeyTitle": {
+    "message": "API Key"
+  },
+  "previewKeepKey": {
+    "message": "保留当前同源密钥"
+  },
+  "previewNoKey": {
+    "message": "导入后不保留密钥"
+  },
+  "previewUseKey": {
+    "message": "使用文件中的密钥"
+  },
+  "previewOn": {
+    "message": "默认开启"
+  },
+  "previewOff": {
+    "message": "默认关闭"
+  },
+  "applyImport": {
+    "message": "确认替换"
+  },
+  "cancelImport": {
+    "message": "取消"
+  },
+  "largeBackup": {
+    "message": "配置文件不能超过 4 MB。"
+  },
+  "exportFail": {
+    "message": "无法导出配置。"
   }
 }

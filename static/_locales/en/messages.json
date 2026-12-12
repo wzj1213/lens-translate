@@ -362,7 +362,7 @@
     "message": "Settings imported."
   },
   "importFail": {
-    "message": "Could not read that settings file."
+    "message": "Choose a valid Lens settings JSON file."
   },
   "toastSubmitted": {
     "message": "Submitted $N$ paragraphs, translating…",
@@ -882,5 +882,44 @@
   },
   "sitesNotFound": {
     "message": "No matching sites."
+  },
+  "backupHint": {
+    "message": "Exports saved settings and site rules. By default the API key and common token parameters in the URL are omitted. Check custom URLs and glossary entries before sharing."
+  },
+  "previewTitle": {
+    "message": "Review the backup"
+  },
+  "previewWarning": {
+    "message": "Importing will replace your settings and rules. Check the service domain before sending any text. Only use a file you trust."
+  },
+  "previewKeyTitle": {
+    "message": "API key"
+  },
+  "previewKeepKey": {
+    "message": "Keep the current key for this domain"
+  },
+  "previewNoKey": {
+    "message": "No key after import"
+  },
+  "previewUseKey": {
+    "message": "Use the key in this file"
+  },
+  "previewOn": {
+    "message": "On by default"
+  },
+  "previewOff": {
+    "message": "Off by default"
+  },
+  "applyImport": {
+    "message": "Replace settings"
+  },
+  "cancelImport": {
+    "message": "Cancel"
+  },
+  "largeBackup": {
+    "message": "Keep the backup below 4 MB."
+  },
+  "exportFail": {
+    "message": "Could not export settings."
   }
 }

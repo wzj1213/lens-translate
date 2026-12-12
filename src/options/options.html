@@ -258,6 +258,7 @@
         <section class="panel" data-panel="data">
         <section class="card">
           <h2 data-i18n="sectionData">Backup</h2>
+          <p class="rule-info" data-i18n="backupHint"></p>
           <label class="field checkbox">
             <input id="exportKey" type="checkbox" />
             <span data-i18n="labelExportKey">Include API key in the export (plain text)</span>
@@ -267,6 +268,21 @@
             <button id="importBtn" class="btn secondary small" type="button" data-i18n="btnImport">Import settings</button>
             <input id="importFile" type="file" accept="application/json" hidden />
           </div>
+          <section id="backupPreview" hidden aria-live="polite">
+            <h3 data-i18n="previewTitle">Review before importing</h3>
+            <p class="rule-info" data-i18n="previewWarning"></p>
+            <dl>
+              <dt data-i18n="engineLabel"></dt><dd id="previewEngine"></dd>
+              <dt data-i18n="labelEndpoint"></dt><dd id="previewService"></dd>
+              <dt data-i18n="previewKeyTitle"></dt><dd id="previewKey"></dd>
+              <dt data-i18n="sectionSites"></dt><dd id="previewAuto"></dd>
+              <dt data-i18n="navSites"></dt><dd id="previewSites"></dd>
+            </dl>
+            <div class="add-rule">
+              <button id="applyImport" type="button" class="btn small" data-i18n="applyImport"></button>
+              <button id="cancelImport" type="button" class="btn small secondary" data-i18n="cancelImport"></button>
+            </div>
+          </section>
         </section>
         </section>
       </form>

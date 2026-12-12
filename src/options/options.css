@@ -515,3 +515,9 @@ input, select, textarea { scroll-margin-top: 145px; }
   .add-rule input { flex-basis: 100%; }
   .nav-item { padding: 8px; }
 }
+
+#backupPreview { margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--line); }
+#backupPreview h3 { font-size: 15px; margin: 0 0 8px; }
+#backupPreview dl { display: grid; grid-template-columns: minmax(100px, 30%) 1fr; gap: 10px 12px; font-size: 13px; }
+#backupPreview dt { color: var(--muted); }
+#backupPreview dd { margin: 0; overflow-wrap: anywhere; }

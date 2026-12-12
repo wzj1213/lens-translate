@@ -28,3 +28,20 @@ describe("settings backups", () => {
     }
   });
 });
+
+it("strips endpoint secrets and fragments while retaining ordinary API parameters", () => {
+  const url = "https://models.example/v1?api-version=2&KEY=secret&access_token=pass&auth=token&other=fixture-key#secret";
+  expect(exportSettings({ ...settings, endpoint: url }, false).endpoint).toBe("https://models.example/v1?api-version=2");
+  expect(exportSettings({ ...settings, endpoint: url }, true).endpoint).toBe(url);
+  expect(exportSettings({ ...settings, endpoint: "https://models.example/fixture-key/v1" }, false).endpoint).toBe("https://models.example");
+});
+
+it("rejects ambiguous, malformed or unsafe service data without changing the current settings", () => {
+  for (const invalid of [
+    { model: "not a backup" }, { targetLang: [] }, { endpoint: "file:///tmp/settings" },
+    { endpoint: "https://user:pw@models.test" }, { engine: "model" }, { apiKey: {}, engine: "chrome" },
+    { autoTranslateEnabled: "true", engine: "chrome" }, { siteRules: [{ host: "", mode: "always" }] },
+    { selectionToolbarRules: {} }, { engine: "unknown" },
+  ]) expect(() => importSettings(invalid, settings)).toThrow();
+  expect(settings.apiKey).toBe("fixture-key");
+});
