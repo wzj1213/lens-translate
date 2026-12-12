@@ -64,6 +64,17 @@ export async function popup({ browser, article, get, base }) {
   }, target.url());
   await page.setViewportSize({ width: 358, height: 600 });
   await page.goto(base + "/popup.html");
+  const opened = browser.waitForEvent("page");
+  await page.selectOption("#targetLang", { value: "" });
+  const preferences = await opened;
+  await preferences.waitForFunction(() => document.activeElement.id === "targetLang");
+  assert.equal(await preferences.inputValue("#targetLang"), "简体中文");
+  await preferences.fill("#targetLang", "pt-BR");
+  await preferences.click("#saveButton");
+  await until(async () => (await get()).targetLang === "pt-BR");
+  await preferences.close();
+  await page.reload();
+  await until(async () => await page.inputValue("#targetLang") === "pt-BR");
   await page.selectOption("#targetLang", "日本語");
   await until(async () => (await get()).targetLang === "日本語");
   await page.click("[data-selection-mode=manual]");

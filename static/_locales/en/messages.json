@@ -1004,5 +1004,8 @@
   },
   "helpOpenGuide": {
     "message": "Illustrated guide ↗"
+  },
+  "languageHint": {
+    "message": "Select a language or enter a code such as pt-BR. A configured model can also use a language name. The writing language applies to drafts."
   }
 }

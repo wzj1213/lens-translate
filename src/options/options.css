@@ -222,6 +222,13 @@ body {
   letter-spacing: -0.003em;
 }
 .field.span-2 { grid-column: 1 / -1; }
+.language-hint {
+  grid-column: 1 / -1;
+  margin-top: -8px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
 .field.checkbox {
   display: flex;
   align-items: center;

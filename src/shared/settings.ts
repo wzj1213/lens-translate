@@ -49,7 +49,7 @@ export function normalizeSettings(raw: Partial<Settings> | null | undefined): Se
     endpoint,
     apiKey: String(s.apiKey ?? "").trim(),
     model: String(s.model ?? "").trim() || (s.provider === "ollama" || s.provider === "lmstudio" ? "" : DEFAULT_SETTINGS.model),
-    targetLang: String(s.targetLang ?? "").trim() || DEFAULT_SETTINGS.targetLang,
+    targetLang: String(s.targetLang ?? "").trim().slice(0, 80) || DEFAULT_SETTINGS.targetLang,
     writingLang: String(s.writingLang || DEFAULT_SETTINGS.writingLang).trim().slice(0, 80) || DEFAULT_SETTINGS.writingLang,
     maskSensitive: s.maskSensitive !== false,
     reviewOcr: s.reviewOcr === true,

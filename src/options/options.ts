@@ -443,6 +443,13 @@ function setupNav(): void {
       target?.focus();
     });
   });
+  if (location.hash === "#targetLang") {
+    show("translate");
+    history.replaceState(null, "", location.pathname + location.search);
+    $("targetLang").focus();
+    $("targetLang").select();
+    return;
+  }
   let initial = "";
   try {
     initial = sessionStorage.getItem(NAV_KEY) ?? "";

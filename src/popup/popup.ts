@@ -46,7 +46,7 @@ async function init(): Promise<void> {
     const next = targetLang.value;
     if (!next) {
       targetLang.value = settings.targetLang;
-      void chrome.runtime.openOptionsPage();
+      void chrome.tabs.create({ url: chrome.runtime.getURL("options.html#targetLang") });
       return;
     }
     void update({ targetLang: next }).then(ok => {

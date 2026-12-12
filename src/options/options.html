@@ -88,13 +88,14 @@
           <div class="grid">
             <label class="field">
               <span data-i18n="labelTargetLang">Target language</span>
-              <input id="targetLang" name="targetLang" type="text" list="langList" autocomplete="off" />
+              <input id="targetLang" name="targetLang" type="text" list="langList" autocomplete="off" maxlength="80" aria-describedby="languageHint" />
               <datalist id="langList"></datalist>
             </label>
             <label class="field">
               <span data-i18n="writingLang">Writing language</span>
-              <input id="writingLang" name="writingLang" list="langList" autocomplete="off">
+              <input id="writingLang" name="writingLang" list="langList" autocomplete="off" maxlength="80" aria-describedby="languageHint">
             </label>
+            <small class="language-hint" id="languageHint" data-i18n="languageHint"></small>
             <label class="field">
               <span data-i18n="hoverKey">Paragraph translation key</span>
               <select id="hoverKey" name="hoverKey"><option value="Alt">Alt / Option</option><option value="Shift">Shift</option><option value="off" data-i18n="selectionToolbarOff">Off</option></select>
