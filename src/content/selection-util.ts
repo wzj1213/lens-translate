@@ -29,7 +29,7 @@ export function isEditableSelection(): boolean {
 export function getSelectionInfo(): SelectionInfo | null {
   const selection = window.getSelection();
   if (!selection || selection.rangeCount === 0 || selection.isCollapsed) return null;
-  const text = normalizeText(selection.toString());
+  const text = selection.toString().replace(/\r\n?/g, "\n").trim();
   if (text.length < 1 || text.length > 8000) return null;
   if (isOwnUi(selection.anchorNode) || isOwnUi(selection.focusNode)) return null;
 
@@ -39,16 +39,24 @@ export function getSelectionInfo(): SelectionInfo | null {
   if (!rect || rect.width === 0 || rect.height === 0) return null;
   let sentence: string | undefined;
   const block = range.startContainer.parentElement?.closest("p,li,blockquote,td,figcaption,h1,h2,h3,div");
-  if (block && text.length <= 80 && text.split(/\s+/).length <= 6 && block.contains(range.endContainer)) {
+  if (block && !text.includes("\n") && text.length <= 80 && text.split(/\s+/).length <= 6 &&
+      !isEditableSelection() && block.contains(range.endContainer)) {
     const before = range.cloneRange();
     before.selectNodeContents(block);
     before.setEnd(range.startContainer, range.startOffset);
-    const offset = before.toString().length;
-    const content = block.textContent ?? "";
-    const left = content.slice(Math.max(0, offset - 260), offset).split(/[.!?。！？\n]/).pop() ?? "";
-    const right = content.slice(offset + range.toString().length, offset + range.toString().length + 260).split(/[.!?。！？\n]/)[0];
+    const after = range.cloneRange();
+    after.selectNodeContents(block);
+    after.setStart(range.endContainer, range.endOffset);
+    // Exclude injected translations, hidden data and editors from contextual prompts.
+    const prose = (piece: Range) => {
+      const fragment = piece.cloneContents();
+      fragment.querySelectorAll("[data-lens-ui],script,style,form,input,textarea,[hidden],[aria-hidden=true],[contenteditable]").forEach(node => node.remove());
+      return fragment.textContent ?? "";
+    };
+    const left = prose(before).slice(-260).split(/[.!?。！？\n]/).pop() ?? "";
+    const right = prose(after).slice(0, 260).split(/[.!?。！？\n]/)[0];
     sentence = normalizeText(left + range.toString() + right);
-    if (sentence === text) sentence = undefined;
+    if (sentence === normalizeText(text)) sentence = undefined;
   }
   return { text, rect, sentence };
 }

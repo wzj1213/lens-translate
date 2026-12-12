@@ -114,3 +114,16 @@ describe("selection toolbar modes", () => {
     expect(visible()).toBeNull();
   });
 });
+
+it("does not include injected translations, hidden content or editors in sentence context", () => {
+  document.body.innerHTML = '<p>The <b>bank</b> approved the loan<span data-lens-ui="tr">译文</span><span hidden>secret</span><textarea>draft</textarea></p>';
+  select("b");
+  expect(getSelectionInfo()?.sentence).toBe("The bank approved the loan");
+});
+
+it("does not send surrounding draft text for manual selections in editors", () => {
+  document.body.innerHTML = '<div contenteditable="true">Unsent <b>draft</b> content</div>';
+  select("b");
+  expect(getSelectionInfo()?.text).toBe("draft");
+  expect(getSelectionInfo()?.sentence).toBeUndefined();
+});

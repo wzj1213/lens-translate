@@ -239,10 +239,10 @@ const CSS = `
   white-space:pre-line; font:500 clamp(15px,2vw,30px)/1.35 system-ui; text-align:center; pointer-events:none;
 }
 .lens-captions[hidden] { display:none; }
-[data-lens-ui="hover"] { display:block; margin:.28em 0; color:var(--lens-tr,#0f766e); font-size:1em; }
 .lens-panel {
   position: fixed; z-index: 2147483647;
   width: min(380px, calc(100vw - 24px)); max-height: min(460px, calc(100vh - 24px));
+  box-sizing: border-box; display: flex; flex-direction: column; overflow-wrap: anywhere;
   overflow: hidden;
   border: 1px solid var(--lens-line); border-radius: var(--lens-r-lg);
   background: var(--lens-srf); color: var(--lens-fg);
@@ -256,6 +256,7 @@ const CSS = `
   display: flex; align-items: center; justify-content: space-between; gap: 12px;
   padding: 12px 12px 12px 16px; border-bottom: 1px solid var(--lens-line);
 }
+.lens-panel-header { flex-wrap: wrap; }
 .lens-panel-title {
   font-size: 11px; font-weight: 600; color: var(--lens-muted);
   text-transform: uppercase; letter-spacing: 0.07em;
@@ -277,6 +278,7 @@ const CSS = `
 .lens-icon-btn:disabled { opacity: 0.5; cursor: not-allowed; }
 .lens-panel-body { display: grid; gap: 12px; max-height: 352px; overflow: auto; padding: 16px; }
 .lens-panel-source {
+  white-space: pre-wrap;
   max-height: 96px; overflow: auto; padding: 10px 12px;
   border: 1px solid var(--lens-line); border-radius: var(--lens-r-sm);
   color: var(--lens-muted); background: var(--lens-srf-2);
@@ -291,6 +293,7 @@ const CSS = `
 }
 .lens-panel-result.is-loading { color: var(--lens-muted); font-weight: 450; font-style: italic; }
 .lens-panel-result.is-error { color: var(--lens-error); font-weight: 500; }
+.lens-panel-footer .lens-icon-btn { color: var(--lens-accent); }
 .lens-panel-footer {
   padding: 0 16px 14px; color: var(--lens-muted);
   font-size: 11px; font-weight: 500; text-align: right;

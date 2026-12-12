@@ -145,7 +145,9 @@ export class TranslatorApp {
       this.sample = "";
     }
     this.settings = settings;
+    if (this.hover.key !== settings.hoverKey) this.hover.clear();
     this.hover.key = settings.hoverKey;
+    this.hover.setTargetLang(settings.targetLang);
     this.bar.setMode(settings.selectionMode);
     applyTheme(settings.translationColor);
     setTranslateUiText(settings.translateUiText);

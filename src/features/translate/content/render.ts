@@ -146,6 +146,11 @@ export class Renderer {
     }
   }
 
+  restore(id: string): void {
+    const record = this.records.get(id);
+    if (record) this.release(record);
+  }
+
   restoreAll(): void {
     this.stopWatching();
     for (const record of this.records.values()) this.release(record);
@@ -159,7 +164,7 @@ export class Renderer {
         (!tr || tr.parentNode === unit.block) &&
         unit.nodes.every((node, i) => unit.block.contains(node) && node.data === expected[i])) return true;
     this.release(record);
-    if (unit.block.isConnected) this.onChange?.(unit.block);
+    this.onChange?.(unit.block);
     return false;
   }
 

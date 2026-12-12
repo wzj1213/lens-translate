@@ -1,62 +1,93 @@
 import { translateText } from "@shared/translateText";
 import type { Settings } from "@shared/types";
-import { t } from "@shared/i18n";
-import { collectUnits, shouldSkipElement } from "./paragraphGrouper";
+import { createId } from "@shared/util";
+import { groupParagraphs, resetScanCaches, shouldSkipElement, toUnit } from "./paragraphGrouper";
 import { isOwnUi } from "@content/selection-util";
+import { formatContentError } from "@content/env";
+import { Renderer } from "./render";
 
 export class HoverTranslator {
   private hovered: Element | null = null;
-  private translations = new Map<Element, { node: HTMLElement; controller: AbortController }>();
+  private translations = new Map<HTMLElement, { controller: AbortController; id: string }>();
+  private renderer = new Renderer(block => this.remove(block));
   key: Settings["hoverKey"] = "off";
+  private armed: Element | null = null;
+
+  setTargetLang(language: string): void { this.renderer.setTargetLang(language); }
 
   private pointer = (event: PointerEvent) => {
-    if (event.isTrusted) this.hovered = event.composedPath().find(item => item instanceof Element) as Element ?? null;
+    if (!event.isTrusted) return;
+    this.hovered = event.composedPath().find(item => item instanceof Element) as Element ?? null;
   };
-  private leave = () => { this.hovered = null; };
-  private armed = false;
+  private disarm = () => { this.armed = null; };
+  private leave = () => { this.hovered = null; this.disarm(); };
   private down = (event: KeyboardEvent) => {
     if (!event.isTrusted || event.repeat) return;
-    this.armed = event.key === this.key && !event.ctrlKey && !event.metaKey && !(event.altKey && event.shiftKey);
+    this.armed = event.key === this.key && !event.isComposing && !event.defaultPrevented &&
+      !event.ctrlKey && !event.metaKey && !(event.altKey && event.shiftKey) ? this.hovered : null;
   };
   private up = (event: KeyboardEvent) => {
     if (!event.isTrusted || event.key !== this.key || !this.armed) return;
-    this.armed = false;
-    if (document.activeElement?.closest("input,textarea,[contenteditable]:not([contenteditable=false])")) return;
-    const target = this.hovered;
-    if (!target || !target.isConnected || isOwnUi(target) || shouldSkipElement(target)) return;
-    const block = target.closest("p,li,blockquote,figcaption,h1,h2,h3,h4,dd,dt,div");
+    const target = this.armed;
+    this.disarm();
+    if (target !== this.hovered || event.defaultPrevented || event.isComposing ||
+        document.activeElement?.closest("input,textarea,[contenteditable]:not([contenteditable=false])")) return;
+    if (!target.isConnected) return;
+    const previous = target.closest<HTMLElement>("[data-lens-id]");
+    if (previous && this.translations.has(previous)) {
+      this.remove(previous);
+      return;
+    }
+    if (isOwnUi(target) || shouldSkipElement(target)) return;
+    const block = target.closest<HTMLElement>("p,li,blockquote,figcaption,h1,h2,h3,h4,h5,h6,dd,dt,div,td,th,summary");
     if (!block) return;
-    const old = this.translations.get(block);
-    if (old) { old.controller.abort(); old.node.remove(); this.translations.delete(block); return; }
-    const unit = collectUnits(block).find(unit => unit.block === block);
+    if (block.dataset.lens) return;
+    resetScanCaches();
+    const nodes = groupParagraphs(block).get(block);
+    const unit = nodes && toUnit(block, nodes);
     if (!unit) return;
     event.preventDefault();
-    const node = document.createElement("span");
-    node.className = "lens-tr-block";
-    node.dataset.lensUi = "hover";
-    node.setAttribute("role", "status");
-    node.textContent = t("translating");
-    block.append(node);
+    const { renderer } = this;
+    const id = createId("hover");
+    renderer.register(id, unit);
     const controller = new AbortController();
-    this.translations.set(block, { node, controller });
-    void translateText(unit.text, { signal: controller.signal }).then(text => { node.textContent = text; })
-      .catch(error => { if (!controller.signal.aborted) node.textContent = error.message; });
+    this.translations.set(block, { controller, id });
+    void translateText(unit.text, { signal: controller.signal }).then(text => {
+      if (!controller.signal.aborted) renderer.applyTranslation(id, text);
+    }).catch(error => {
+      if (!controller.signal.aborted) renderer.markError(id, formatContentError(error));
+    });
   };
+
   init(): void {
     document.addEventListener("pointerover", this.pointer, true);
     document.addEventListener("pointerleave", this.leave);
+    document.addEventListener("pointerdown", this.disarm, true);
     document.addEventListener("keydown", this.down, true);
     document.addEventListener("keyup", this.up, true);
+    window.addEventListener("blur", this.leave);
   }
+
+  private remove(block: HTMLElement): void {
+    const old = this.translations.get(block);
+    if (!old) return;
+    this.translations.delete(block);
+    old.controller.abort();
+    this.renderer.restore(old.id);
+  }
+
   clear(): void {
-    for (const item of this.translations.values()) { item.controller.abort(); item.node.remove(); }
-    this.translations.clear();
+    for (const block of this.translations.keys()) this.remove(block);
+    this.disarm();
   }
+
   destroy(): void {
     this.clear();
     document.removeEventListener("pointerover", this.pointer, true);
     document.removeEventListener("pointerleave", this.leave);
+    document.removeEventListener("pointerdown", this.disarm, true);
     document.removeEventListener("keydown", this.down, true);
     document.removeEventListener("keyup", this.up, true);
+    window.removeEventListener("blur", this.leave);
   }
 }

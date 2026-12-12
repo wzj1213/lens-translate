@@ -723,5 +723,8 @@
   },
   "inputNeedDraft": {
     "message": "Focus an editable text field first. Passwords and payment fields are excluded."
+  },
+  "retryAction": {
+    "message": "Retry"
   }
 }
