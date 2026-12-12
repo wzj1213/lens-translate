@@ -2,55 +2,49 @@ import { bcp47For } from "@shared/constants";
 import { t } from "@shared/i18n";
 import type { DisplayMode, Segment } from "@shared/types";
 import { normalizeText } from "@shared/util";
-import type { ParaUnit, RenderMode } from "@features/translate/content/paragraphGrouper";
+import { nearestBlock, shouldSkipElement, type ParaUnit, type RenderMode } from "./paragraphGrouper";
 
-/** Source and translation are effectively identical (ignoring case/whitespace). */
-function isSameText(a: string, b: string): boolean {
-  return normalizeText(a).toLowerCase() === normalizeText(b).toLowerCase();
+interface AttributeEdit {
+  host: HTMLElement;
+  name: string;
+  before: string | null;
+  after: string;
 }
 
 interface RenderRecord {
   id: string;
   unit: ParaUnit;
-  mode: RenderMode;
   tr: HTMLElement | null;
-  applied: boolean;
-  attrHandled: boolean;
-  titleAdded: boolean;
-  originalTitle: string | null;
-  ariaAdded: boolean;
-  originalAria: string | null;
-  originalValues: string[] | null;
-  /** Element we added a `title` to in swap mode (null when the page had one). */
-  titleEl: HTMLElement | null;
-  /** Cached so a display-mode switch can re-render without another API round-trip. */
-  translated: string | null;
-  failed: boolean;
+  source: string[];
+  written: string[] | null;
+  attributes: AttributeEdit[];
+  state: "pending" | "translated" | "failed";
 }
 
-/** Owns the page mutations for translation and can faithfully restore the DOM. */
+const marker = "[data-lens-id]";
+
+/** One owner for each DOM edit. Only undo a value if it is still ours. */
 export class Renderer {
   private records = new Map<string, RenderRecord>();
+  private observer: MutationObserver | null = null;
   private displayMode: DisplayMode = "bilingual";
   private langTag: string | null = null;
   appliedCount = 0;
+  failedCount = 0;
 
-  /** Switch bilingual <-> translation-only in place, without re-translating. */
+  constructor(private onChange?: (block: HTMLElement) => void) {}
+
   setDisplayMode(mode: DisplayMode): void {
     if (mode === this.displayMode) return;
     this.displayMode = mode;
     for (const record of this.records.values()) {
-      // "swap" is always replaced in place — the bilingual/translation-only
-      // choice does not apply to page chrome.
-      if (record.mode === "attribute" || record.mode === "swap" || !record.translated) continue;
-      // No injected line (the model returned the source unchanged, or the block
-      // left the DOM): hiding the source here would blank the paragraph outright.
-      const tr = record.tr;
-      if (!tr) continue;
-      if (mode === "replace") this.hideSource(record);
+      const { tr, state, unit } = record;
+      if (!tr || !this.current(record)) continue;
+      if (state === "translated" && mode === "replace") this.hideSource(record);
       else this.showSource(record);
-      tr.className = this.trClass(record.mode);
-      if (record.failed) tr.classList.add("lens-error");
+      tr.className = this.trClass(unit.renderMode);
+      if (state === "pending") tr.classList.add("lens-pending");
+      if (state === "failed") tr.classList.add("lens-error");
     }
   }
 
@@ -62,187 +56,223 @@ export class Renderer {
     return this.records.size;
   }
 
-  has(id: string): boolean {
-    return this.records.has(id);
-  }
-
   register(id: string, unit: ParaUnit): void {
+    const { block, renderMode } = unit;
     const record: RenderRecord = {
-      id,
-      unit,
-      mode: unit.renderMode,
-      tr: null,
-      applied: false,
-      attrHandled: false,
-      titleAdded: false,
-      originalTitle: null,
-      ariaAdded: false,
-      originalAria: null,
-      originalValues: null,
-      titleEl: null,
-      translated: null,
-      failed: false,
+      id, unit, tr: null, state: "pending", attributes: [], written: null,
+      source: unit.nodes.map(node => node.data),
     };
-
-    if (unit.renderMode === "attribute") {
-      unit.block.dataset.lens = "attr";
-    } else if (unit.renderMode === "swap") {
-      // No placeholder for chrome: a shimmer inside a nav row would make the
-      // whole bar jitter while the batch is in flight.
-      unit.block.dataset.lens = "swap";
-    } else {
-      unit.block.dataset.lens = "1";
-      const tr = this.createTr(unit.renderMode);
+    block.dataset.lensId = id;
+    block.dataset.lens = renderMode === "attribute" ? "attr" : renderMode === "swap" ? "swap" : "1";
+    if (renderMode === "block" || renderMode === "inline") {
+      const tr = this.createTr(renderMode);
       tr.classList.add("lens-pending");
       tr.setAttribute("aria-busy", "true");
       tr.setAttribute("aria-label", t("labelPending"));
-      // No text: the placeholder is a CSS shimmer sized like one line, so the
-      // real translation drops in without a second layout shift.
       this.insert(unit, tr);
       record.tr = tr;
     }
     this.records.set(id, record);
+    this.watch(block);
   }
 
   applyTranslation(id: string, translated: string): void {
     const record = this.records.get(id);
-    if (!record || !translated) return;
-    record.translated = translated;
-    record.failed = false;
-
-    if (record.mode === "attribute") {
-      this.applyAttribute(record, translated);
-      this.markApplied(record);
-      return;
-    }
-
-    // Chrome: rewrite the source text NODES in place. Injecting an element at
-    // block level is wrong here — the block is often a wrapper around the
-    // button (`<div><a class="btn">Console</a></div>`), so the translation
-    // landed outside the button while the button itself was emptied. The text
-    // node is by definition inside whatever element owns the label.
-    if (record.mode === "swap") {
-      if (!isSameText(translated, record.unit.text)) this.swapText(record, translated);
-      this.markApplied(record);
-      return;
-    }
-
-    // No-op guard: if the model returned the source unchanged (a proper noun,
-    // identifier, or text already in the target language), don't inject a
-    // duplicate bilingual line — just drop the pending placeholder.
-    if (isSameText(translated, record.unit.text)) {
-      record.tr?.remove();
+    if (!record || record.state !== "pending" || !translated.trim() || !this.current(record)) return;
+    const { unit, tr } = record;
+    const original = normalizeText(unit.text);
+    if (normalizeText(translated).toLowerCase() === original.toLowerCase()) {
+      tr?.remove();
       record.tr = null;
-      this.markApplied(record);
-      return;
+    } else if (unit.renderMode === "attribute") {
+      this.writeAttribute(record, unit.block, "title", original + "\n" + t("badge") + ": " + translated);
+      if (!unit.block.hasAttribute("aria-label")) {
+        this.writeAttribute(record, unit.block, "aria-label", original + ", " + translated);
+      }
+    } else if (unit.renderMode === "swap") {
+      // Keep labels inside their original button/link and preserve its handlers.
+      this.hideSource(record, translated);
+      const host = unit.nodes[0]?.parentElement ?? unit.block;
+      if (!host.hasAttribute("title")) this.writeAttribute(record, host, "title", original);
+    } else if (tr) {
+      tr.textContent = translated;
+      tr.className = this.trClass(unit.renderMode);
+      tr.removeAttribute("aria-busy");
+      tr.removeAttribute("aria-label");
+      if (this.displayMode === "replace") this.hideSource(record);
     }
-
-    const tr = this.ensureTr(record);
-    if (!tr) {
-      // The block left the DOM (SPA re-render). Nothing to paint — but the item
-      // is resolved, so it must not be counted as still pending.
-      this.markApplied(record);
-      return;
-    }
-    tr.textContent = translated;
-    tr.className = this.trClass(record.mode);
-    tr.removeAttribute("aria-busy");
-    tr.removeAttribute("aria-label");
-    tr.removeAttribute("title");
-    if (this.displayMode === "replace") this.hideSource(record);
-    this.markApplied(record);
+    record.state = "translated";
+    this.appliedCount++;
   }
 
   markError(id: string, message: string): void {
     const record = this.records.get(id);
-    if (!record) return;
-    record.failed = true;
-    if (record.mode === "attribute") {
-      this.captureAttr(record);
-      record.unit.block.title = `${normalizeText(record.unit.text)}\n${message}`;
-      this.markApplied(record);
-      return;
+    if (!record || record.state !== "pending" || !this.current(record)) return;
+    const { unit, tr } = record;
+    record.state = "failed";
+    this.failedCount++;
+    if (unit.renderMode === "attribute") {
+      this.writeAttribute(record, unit.block, "title", normalizeText(unit.text) + "\n" + message);
+    } else if (tr) {
+      tr.textContent = t("labelError");
+      tr.className = this.trClass(unit.renderMode) + " lens-error";
+      tr.title = message;
+      tr.removeAttribute("aria-busy");
+      tr.removeAttribute("aria-label");
     }
-    const tr = record.tr;
-    if (!tr) {
-      this.markApplied(record);
-      return;
-    }
-    tr.textContent = t("labelError");
-    tr.className = `${this.trClass(record.mode)} lens-error`;
-    tr.title = message;
-    tr.removeAttribute("aria-busy");
-    this.markApplied(record);
   }
 
-  /** Registered but never resolved — re-submitted when a session dies mid-run. */
   unresolvedSegments(): Segment[] {
     const out: Segment[] = [];
     for (const record of this.records.values()) {
-      if (!record.applied && record.unit.block.isConnected) out.push({ id: record.id, text: record.unit.text });
+      if (record.state === "pending" && this.current(record)) out.push({ id: record.id, text: record.unit.text });
     }
     return out;
   }
 
-  /** Drop the placeholders of items that will never resolve (session died). */
+  takeFailed(): ParaUnit[] {
+    const units: ParaUnit[] = [];
+    for (const record of this.records.values()) {
+      if (record.state !== "failed" || !this.current(record)) continue;
+      this.release(record);
+      units.push(record.unit);
+    }
+    return units;
+  }
+
   dropUnresolved(): void {
-    for (const record of [...this.records.values()]) {
-      if (record.applied) continue;
-      record.tr?.remove();
-      // Clear the marker in every mode, otherwise an unresolved attribute-mode
-      // block keeps data-lens and is never picked up by a later scan again.
-      delete record.unit.block.dataset.lens;
-      delete record.unit.block.dataset.lensId;
-      this.records.delete(record.id);
+    for (const record of this.records.values()) {
+      if (record.state === "pending") this.release(record);
     }
   }
 
   restoreAll(): void {
-    for (const record of this.records.values()) {
-      if (record.mode === "attribute") {
-        this.restoreAttribute(record);
-        continue;
-      }
-      record.tr?.remove();
-      this.showSource(record);
-      if (record.mode === "swap") this.restoreTitle(record);
-      delete record.unit.block.dataset.lens;
-      delete record.unit.block.dataset.lensId;
+    this.stopWatching();
+    for (const record of this.records.values()) this.release(record);
+  }
+
+  /** Late model responses must never paint over a recycled list row. */
+  private current(record: RenderRecord): boolean {
+    const { unit, tr, id } = record;
+    const expected = record.written ?? record.source;
+    if (unit.block.isConnected && unit.block.dataset.lensId === id &&
+        (!tr || tr.parentNode === unit.block) &&
+        unit.nodes.every((node, i) => unit.block.contains(node) && node.data === expected[i])) return true;
+    this.release(record);
+    if (unit.block.isConnected) this.onChange?.(unit.block);
+    return false;
+  }
+
+  private release(record: RenderRecord): void {
+    const { id, tr, unit, state } = record;
+    if (!this.records.delete(id)) return;
+    if (state === "translated") this.appliedCount--;
+    if (state === "failed") this.failedCount--;
+    tr?.remove();
+    this.showSource(record);
+    for (const { host, name, before, after } of record.attributes) {
+      if (host.getAttribute(name) !== after) continue;
+      if (before == null) host.removeAttribute(name);
+      else host.setAttribute(name, before);
     }
-    this.records.clear();
-    this.appliedCount = 0;
+    if (unit.block.dataset.lensId === id) {
+      delete unit.block.dataset.lens;
+      delete unit.block.dataset.lensId;
+    }
+    if (!this.records.size) this.stopWatching();
+  }
+
+  private shadowRoots = new WeakSet<ShadowRoot>();
+
+  private watch(block: HTMLElement): void {
+    const options = { childList: true, subtree: true, characterData: true };
+    if (!this.observer) {
+      this.observer = new MutationObserver(changes => this.onMutations(changes));
+      this.observer.observe(document, options);
+    }
+    let root = block.getRootNode();
+    while (root instanceof ShadowRoot && !this.shadowRoots.has(root)) {
+      this.observer.observe(root, options);
+      this.shadowRoots.add(root);
+      root = root.host.getRootNode();
+    }
+  }
+
+  private stopWatching(): void {
+    this.observer?.disconnect();
+    this.observer = null;
+    this.shadowRoots = new WeakSet();
+  }
+
+  /** Inspect only the affected records, even on pages with thousands of paragraphs. */
+  private onMutations(changes: MutationRecord[]): void {
+    const dirty = new Set<RenderRecord>();
+    const check = (el: Element | null) => {
+      const record = this.records.get(el?.getAttribute("data-lens-id") ?? "");
+      if (record && record.unit.block === el) dirty.add(record);
+    };
+    for (const { target, removedNodes, addedNodes } of changes) {
+      const parent = target instanceof Element ? target : target.parentElement;
+      if (parent?.closest("[data-lens-ui]")) continue;
+      const owner = parent?.closest(marker) ?? null;
+      check(owner);
+      for (const node of removedNodes) {
+        if (!(node instanceof Element) || node.isConnected) continue;
+        check(node);
+        node.querySelectorAll(marker).forEach(check);
+        if (node.shadowRoot) node.shadowRoot.querySelectorAll(marker).forEach(check);
+      }
+      // Streaming pages also append text without replacing the original node.
+      if (!owner) continue;
+      const record = this.records.get(owner.getAttribute("data-lens-id") ?? "");
+      if (record?.unit.block !== owner) continue;
+      for (const node of addedNodes) {
+        if (!node.isConnected || (node instanceof Element && node.hasAttribute("data-lens-ui"))) continue;
+        const walker = document.createTreeWalker(node, NodeFilter.SHOW_TEXT);
+        let item = node instanceof Text ? node : walker.nextNode();
+        while (item instanceof Text) {
+          if (item.data.trim() && !record.unit.nodes.includes(item) &&
+              nearestBlock(item) === owner && !shouldSkipElement(item.parentElement)) {
+            this.release(record);
+            this.onChange?.(record.unit.block);
+            break;
+          }
+          item = walker.nextNode();
+        }
+        if (!this.records.has(record.id)) break;
+      }
+    }
+    for (const record of dirty) {
+      if (this.records.has(record.id)) this.current(record);
+    }
+  }
+
+  private writeAttribute(record: RenderRecord, host: HTMLElement, name: string, after: string): void {
+    record.attributes.push({ host, name, before: host.getAttribute(name), after });
+    host.setAttribute(name, after);
+  }
+
+  private hideSource(record: RenderRecord, first = ""): void {
+    if (record.written) return;
+    record.written = record.unit.nodes.map((node, index) => {
+      const value = index === 0 ? first : "";
+      node.data = value;
+      return value;
+    });
+  }
+
+  private showSource(record: RenderRecord): void {
+    const written = record.written;
+    if (!written) return;
+    record.unit.nodes.forEach((node, i) => {
+      if (node.data === written[i] && record.unit.block.contains(node)) node.data = record.source[i];
+    });
+    record.written = null;
   }
 
   private trClass(mode: RenderMode): string {
-    if (mode === "swap" || this.displayMode === "replace") return "lens-replace";
+    if (this.displayMode === "replace") return "lens-replace";
     return mode === "inline" ? "lens-inline" : "lens-block";
-  }
-
-  /**
-   * Replace a chrome label in place: the translation goes into the first live
-   * source text node and the rest are emptied. Nothing is inserted, so the
-   * element's box, alignment and height are exactly what the page built.
-   */
-  private swapText(record: RenderRecord, translated: string): void {
-    const nodes = record.unit.nodes;
-    const first = nodes.findIndex((node) => node.isConnected);
-    if (first < 0) return;
-    if (!record.originalValues) record.originalValues = nodes.map((node) => node.nodeValue ?? "");
-    nodes.forEach((node, index) => {
-      if (node.isConnected) node.nodeValue = index === first ? translated : "";
-    });
-    // The source text is gone, so keep the original reachable on hover — on the
-    // element that actually holds the label, not the (possibly wrapper) block.
-    const host = nodes[first].parentElement ?? record.unit.block;
-    if (host.getAttribute("title") == null) {
-      host.setAttribute("title", normalizeText(record.unit.text));
-      record.titleEl = host;
-    }
-  }
-
-  private restoreTitle(record: RenderRecord): void {
-    record.titleEl?.removeAttribute("title");
-    record.titleEl = null;
   }
 
   private createTr(mode: RenderMode): HTMLElement {
@@ -255,86 +285,10 @@ export class Renderer {
     return tr;
   }
 
-  /**
-   * Put the translation immediately AFTER the source text instead of blindly at
-   * the end of the block. Appending to the block pushes the translation past
-   * whatever else the block contains (a nested list, a figure, a button row),
-   * which is the main reason bilingual output used to land in the wrong place.
-   */
   private insert(unit: ParaUnit, tr: HTMLElement): void {
-    const block = unit.block;
-    const last = unit.nodes[unit.nodes.length - 1];
-    let anchor: Node | null = null;
-    if (last && last.isConnected) {
-      // Walk up from the last source text node to the child that block owns.
-      let node: Node = last;
-      while (node.parentNode && node.parentNode !== block) node = node.parentNode;
-      if (node.parentNode === block) anchor = node;
-    }
-    if (anchor && anchor.nextSibling) block.insertBefore(tr, anchor.nextSibling);
-    else block.appendChild(tr);
-  }
-
-  private ensureTr(record: RenderRecord): HTMLElement | null {
-    if (record.tr && record.tr.isConnected) return record.tr;
-    if (!record.unit.block.isConnected) return null;
-    const tr = this.createTr(record.mode);
-    this.insert(record.unit, tr);
-    record.tr = tr;
-    return tr;
-  }
-
-  private hideSource(record: RenderRecord): void {
-    if (record.originalValues) return;
-    record.originalValues = record.unit.nodes.map((node) => node.nodeValue ?? "");
-    for (const node of record.unit.nodes) {
-      if (node.isConnected) node.nodeValue = "";
-    }
-  }
-
-  private showSource(record: RenderRecord): void {
-    const values = record.originalValues;
-    if (!values) return;
-    record.unit.nodes.forEach((node, index) => {
-      if (node.isConnected) node.nodeValue = values[index];
-    });
-    record.originalValues = null;
-  }
-
-  /** Snapshot the original title / aria-label exactly once, before we mutate them. */
-  private captureAttr(record: RenderRecord): void {
-    if (record.attrHandled) return;
-    const el = record.unit.block;
-    record.originalTitle = el.getAttribute("title");
-    record.titleAdded = record.originalTitle == null;
-    record.originalAria = el.getAttribute("aria-label");
-    record.ariaAdded = record.originalAria == null;
-    record.attrHandled = true;
-  }
-
-  private applyAttribute(record: RenderRecord, translated: string): void {
-    const el = record.unit.block;
-    const original = normalizeText(record.unit.text);
-    this.captureAttr(record);
-    el.dataset.lens = "attr";
-    el.title = `${original}\n${t("badge")}: ${translated}`;
-    if (record.ariaAdded) el.setAttribute("aria-label", `${original}, ${translated}`);
-  }
-
-  private restoreAttribute(record: RenderRecord): void {
-    const el = record.unit.block;
-    delete el.dataset.lens;
-    delete el.dataset.lensId;
-    if (record.titleAdded) el.removeAttribute("title");
-    else if (record.originalTitle != null) el.setAttribute("title", record.originalTitle);
-    if (record.ariaAdded) el.removeAttribute("aria-label");
-    else if (record.originalAria != null) el.setAttribute("aria-label", record.originalAria);
-  }
-
-  private markApplied(record: RenderRecord): void {
-    if (!record.applied) {
-      record.applied = true;
-      this.appliedCount += 1;
-    }
+    // Insert after the text, before any nested lists, figures or button rows.
+    let anchor: Node | null = unit.nodes.at(-1) ?? null;
+    while (anchor && anchor.parentNode !== unit.block) anchor = anchor.parentNode;
+    unit.block.insertBefore(tr, anchor?.nextSibling ?? null);
   }
 }

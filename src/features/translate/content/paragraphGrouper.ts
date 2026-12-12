@@ -221,7 +221,7 @@ function isVisible(el: Element): boolean {
   return result;
 }
 
-function nearestBlock(node: Text): HTMLElement | null {
+export function nearestBlock(node: Text): HTMLElement | null {
   let el = node.parentElement;
   while (el) {
     if (BLOCK_TAGS.has(el.tagName)) return el;

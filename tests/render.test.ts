@@ -200,3 +200,104 @@ describe("Renderer swap mode (page chrome)", () => {
 function normalizeSpace(text: string | null): string {
   return String(text ?? "").replace(/\s+/g, " ").trim();
 }
+
+describe("Renderer on live pages", () => {
+  it.each(["block", "inline", "swap", "attribute"] as const)("discards a late %s response for a reused row", mode => {
+    const block = setBody("<div id='b'>Old status.</div>");
+    const r = new Renderer();
+    r.register("a", unitOf(block, "Old status.", mode));
+    block.firstChild!.nodeValue = "New status.";
+    r.applyTranslation("a", "旧状态。");
+    r.markError("a", "unrelated error");
+    expect(block.outerHTML).toBe('<div id="b">New status.</div>');
+    expect(r.size).toBe(0);
+  });
+
+  it("restores untouched values in a partially edited multi-node paragraph", () => {
+    const block = setBody("<p id='b'>Hello <strong>world</strong>!</p>");
+    const strong = block.querySelector("strong")!;
+    const r = new Renderer();
+    r.setDisplayMode("replace");
+    r.register("a", { block, text: "Hello world!", nodes: [block.firstChild, strong.firstChild, block.lastChild] as Text[], renderMode: "block" });
+    r.applyTranslation("a", "你好世界！");
+    strong.firstChild!.nodeValue = "Pat";
+    r.restoreAll();
+    expect(block.innerHTML).toBe("Hello <strong>Pat</strong>!");
+  });
+
+  it.each(["attribute", "swap"] as const)("respects newer page titles and accessibility labels for %s", mode => {
+    const block = setBody("<div id='b'>Old status.</div>");
+    const r = new Renderer();
+    r.register("a", unitOf(block, "Old status.", mode));
+    r.applyTranslation("a", "旧状态。");
+    block.title = "New title";
+    block.setAttribute("aria-label", "New accessible name");
+    r.restoreAll();
+    expect(block.title).toBe("New title");
+    expect(block.getAttribute("aria-label")).toBe("New accessible name");
+    expect(block.textContent).toBe("Old status.");
+  });
+
+  it("cleans up removed rows even with auto-translate off and even in replace mode", async () => {
+    const block = setBody("<p id='b'>Old status.</p>");
+    const r = new Renderer();
+    r.setDisplayMode("replace");
+    r.register("a", unitOf(block, "Old status."));
+    r.applyTranslation("a", "旧状态。");
+    await Promise.resolve();
+    expect(r.appliedCount).toBe(1);
+    block.remove();
+    await Promise.resolve();
+    expect(r.size).toBe(0);
+    expect(r.appliedCount).toBe(0);
+    expect(block.outerHTML).toBe('<p id="b">Old status.</p>');
+  });
+
+  it("recovers the source when a framework deletes only the translation", async () => {
+    const block = setBody("<p id='b'>Old status.</p>");
+    const changed: HTMLElement[] = [];
+    const r = new Renderer(el => changed.push(el));
+    r.setDisplayMode("replace");
+    r.register("a", unitOf(block, "Old status."));
+    r.applyTranslation("a", "旧状态。");
+    block.querySelector("[data-lens-ui]")!.remove();
+    await Promise.resolve();
+    expect(changed).toEqual([block]);
+    expect(block.textContent).toBe("Old status.");
+    expect(r.size).toBe(0);
+  });
+
+  it("distinguishes new inline prose from independently translated child paragraphs", async () => {
+    const block = setBody("<div id='b'>Live status.</div>");
+    const r = new Renderer();
+    r.register("a", unitOf(block, "Live status."));
+    r.applyTranslation("a", "状态");
+    const nested = document.createElement("p");
+    nested.textContent = "Separate text.";
+    block.append(nested);
+    await Promise.resolve();
+    expect(r.size).toBe(1);
+    const emphasis = document.createElement("em");
+    emphasis.textContent = " More details.";
+    block.append(emphasis);
+    await Promise.resolve();
+    expect(r.size).toBe(0);
+    expect(block.textContent).toBe("Live status.Separate text. More details.");
+  });
+
+  it("removes only errors for a retry and leaves successful rows intact", () => {
+    const block = setBody("<p id='b'>First row.</p><p>Second row.</p>");
+    const second = block.nextElementSibling as HTMLElement;
+    const r = new Renderer();
+    r.register("a", unitOf(block, "First row."));
+    r.register("b", unitOf(second, "Second row."));
+    r.markError("a", "network error");
+    r.applyTranslation("b", "第二行");
+    r.markError("b", "late error");
+    expect(r.failedCount).toBe(1);
+    expect(r.takeFailed().map(item => item.text)).toEqual(["First row."]);
+    expect(r.failedCount).toBe(0);
+    expect(r.appliedCount).toBe(1);
+    expect(second.textContent).toContain("第二行");
+  });
+});

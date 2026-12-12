@@ -213,7 +213,7 @@ export class TranslatorApp {
       case "GET_STATUS":
         return {
           active: this.renderer.size > 0,
-          translated: this.renderer.size,
+          translated: this.renderer.appliedCount,
           busy: this.busy,
           captions: this.captions.active,
           auto: this.autoWanted(),
@@ -270,7 +270,6 @@ export class TranslatorApp {
 
     const segments: Segment[] = fresh.map((unit) => {
       const id = createId("seg");
-      unit.block.dataset.lensId = id;
       this.renderer.register(id, unit);
       return { id, text: unit.text };
     });
