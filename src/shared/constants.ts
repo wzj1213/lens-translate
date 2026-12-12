@@ -126,22 +126,19 @@ export const TRANSLATION_COLORS: readonly TranslationColor[] = [
   "amber",
 ] as const;
 
-export interface ColorPreset {
+interface ColorPreset {
   text: string;
-  background: string;
   border: string;
+  /** Light-background OKLCH lightness, chroma and hue. */
+  ink: [number, number, number];
 }
 
-// Runtime per-text payload colors for in-page bilingual text (set via
-// --lens-color/-bg/-border). Aligned to the Ink design system: the default
-// "green" is THE accent token, "black" is the ink token, tints are a uniform
-// quiet ~0.05–0.09, and blue/purple are deepened one step for AA on white.
 export const COLOR_PRESETS: Record<TranslationColor, ColorPreset> = {
-  black: { text: "#18181B", background: "rgba(24, 24, 27, 0.05)", border: "#52525B" },
-  green: { text: "#0F766E", background: "rgba(15, 118, 110, 0.08)", border: "#14B8A6" },
-  blue: { text: "#1D4ED8", background: "rgba(29, 78, 216, 0.07)", border: "#3B82F6" },
-  purple: { text: "#6D28D9", background: "rgba(109, 40, 217, 0.07)", border: "#8B5CF6" },
-  amber: { text: "#B45309", background: "rgba(180, 83, 9, 0.09)", border: "#D97706" },
+  black: { text: "#18181B", border: "#52525B", ink: [0.21, 0.006, 286] },
+  green: { text: "#0F766E", border: "#14B8A6", ink: [0.51, 0.086, 186] },
+  blue: { text: "#1D4ED8", border: "#3B82F6", ink: [0.49, 0.20, 264] },
+  purple: { text: "#6D28D9", border: "#8B5CF6", ink: [0.49, 0.22, 293] },
+  amber: { text: "#B45309", border: "#D97706", ink: [0.53, 0.14, 49] },
 };
 
 /** Common target languages shown in the options dropdown (free text is also allowed). */

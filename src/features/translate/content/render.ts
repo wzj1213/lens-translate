@@ -1,3 +1,4 @@
+import { styleTranslationRoot } from "@content/styles";
 import { bcp47For } from "@shared/constants";
 import { t } from "@shared/i18n";
 import type { DisplayMode, Segment } from "@shared/types";
@@ -18,6 +19,7 @@ interface RenderRecord {
   source: string[];
   written: string[] | null;
   attributes: AttributeEdit[];
+  releaseStyles?: () => void;
   state: "pending" | "translated" | "failed";
 }
 
@@ -62,6 +64,7 @@ export class Renderer {
       id, unit, tr: null, state: "pending", attributes: [], written: null,
       source: unit.nodes.map(node => node.data),
     };
+    if (renderMode !== "swap") record.releaseStyles = styleTranslationRoot(block);
     block.dataset.lensId = id;
     block.dataset.lens = renderMode === "attribute" ? "attr" : renderMode === "swap" ? "swap" : "1";
     if (renderMode === "block" || renderMode === "inline") {
@@ -177,6 +180,7 @@ export class Renderer {
     if (state === "translated") this.appliedCount--;
     if (state === "failed") this.failedCount--;
     tr?.remove();
+    record.releaseStyles?.();
     this.showSource(record);
     for (const { host, name, before, after } of record.attributes) {
       if (host.getAttribute(name) !== after) continue;

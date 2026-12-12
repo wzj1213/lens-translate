@@ -19,7 +19,7 @@ function styleEl(): HTMLStyleElement {
 }
 
 export function injectStyles(): void {
-  addStyles("base", CSS);
+  addStyles("base", BASE_CSS);
 }
 
 export function addStyles(key: string, css: string): void {
@@ -32,12 +32,166 @@ export function addStyles(key: string, css: string): void {
 export function applyTheme(color: TranslationColor): void {
   const preset = COLOR_PRESETS[color] ?? COLOR_PRESETS.green;
   const root = document.documentElement.style;
-  root.setProperty("--lens-color", preset.text);
-  root.setProperty("--lens-bg", preset.background);
+  const [light, chroma, hue] = preset.ink;
+  // Resolve against the local text at paint time. A single page can have
+  // both light cards and dark panels, independent of the browser theme.
+  const ink = "oklch(from currentColor clamp(" + light + ", calc(l * 3 - 1.18), .88) " +
+    "min(" + chroma + ", calc(.41 - l * .34)) " + hue + " / 1)";
+  root.setProperty("--lens-color", CSS.supports("color", ink)
+    ? ink : "color-mix(in srgb, currentColor 65%, " + preset.text + ")");
   root.setProperty("--lens-border", preset.border);
 }
 
-const CSS = `
+const TRANSLATION_CSS = `
+/* ============================================================================
+   Injected translation text.
+   Hardening first: these nodes live inside arbitrary page CSS, so every property
+   a host page commonly sets on its text containers (uppercase transforms, wide
+   letter-spacing, nowrap, text-indent, line-clamp, transparent text-fill for
+   gradient headings, floats) is neutralized here. Without this the translation
+   inherits styling meant for a headline and renders unreadable or invisible.
+   ============================================================================ */
+[data-lens-ui="tr"] {
+  float: none !important;
+  clear: none !important;
+  position: static !important;
+  visibility: visible !important;
+  opacity: 1 !important;
+  text-transform: none !important;
+  letter-spacing: normal !important;
+  word-spacing: normal !important;
+  white-space: normal !important;
+  text-indent: 0 !important;
+  text-align: start;
+  text-shadow: none !important;
+  text-decoration: none !important;
+  font-style: normal;
+  font-variant: normal;
+  -webkit-text-stroke: 0 !important;
+  -webkit-text-fill-color: currentColor !important;
+  -webkit-line-clamp: none !important;
+  max-height: none !important;
+  overflow: visible !important;
+  overflow-wrap: break-word;
+  word-break: normal;
+  user-select: text;
+  vertical-align: baseline;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+  unicode-bidi: isolate;
+}
+[data-lens-ui="tr"]:dir(rtl) { direction: rtl !important; }
+[data-lens-ui="tr"]:dir(ltr) { direction: ltr !important; }
+
+/* Match the surrounding paragraph typography and use the selected translation colour. */
+[data-lens-ui="tr"]:is(.lens-block, .lens-inline) {
+  color: var(--lens-color, #0F766E) !important;
+  background: none !important;
+  border: 0;
+  padding: 0;
+  font: inherit;
+  font-size: inherit;
+  font-weight: inherit;
+  line-height: inherit;
+}
+[data-lens-ui="tr"].lens-block {
+  display: block !important;
+  max-width: 100%;
+  margin: 0.28em 0 0.15em;
+  /* Own a full line in flex/grid parents instead of becoming a sibling column.
+     Ignored outside flex/grid, so it is safe to set unconditionally. Shrink is
+     left enabled (with min-width:0) so a nowrap flex row can never be forced to
+     overflow by the injected line. */
+  flex: 1 1 100%;
+  min-width: 0;
+  grid-column: 1 / -1;
+}
+[data-lens-ui="tr"].lens-inline {
+  display: inline !important;
+  margin-inline-start: 0.4em;
+}
+/* Translation-only mode: the translation IS the paragraph, so it must inherit
+   the page's own text styling rather than announce itself. */
+[data-lens-ui="tr"].lens-replace {
+  display: inline !important;
+  color: inherit !important;
+  background: transparent;
+  font: inherit;
+  line-height: inherit;
+}
+
+/* Pending: a one-line shimmer sized like the incoming text, so the real
+   translation replaces it without a second layout shift. No placeholder copy. */
+[data-lens-ui="tr"].lens-pending { color: transparent !important; background: transparent !important; }
+[data-lens-ui="tr"].lens-pending::after {
+  content: "";
+  display: inline-block;
+  width: 5.5em; max-width: 60%; height: 0.72em;
+  vertical-align: middle; border-radius: 4px;
+  background: linear-gradient(90deg, var(--lens-line) 25%, var(--lens-line-2) 37%, var(--lens-line) 63%);
+  background-size: 300% 100%;
+  animation: lens-shimmer 1.3s ease-in-out infinite;
+}
+[data-lens-ui="tr"].lens-error {
+  color: color-mix(in srgb, currentColor 35%, #D04946) !important;
+  background: transparent !important;
+  font-size: clamp(11px, 0.82em, 14px);
+  cursor: help;
+}
+[data-lens="attr"] {
+  text-decoration: underline dotted var(--lens-border, #14b8a6);
+  text-underline-offset: 0.18em;
+  cursor: help;
+}
+
+@keyframes lens-shimmer {
+  0%   { background-position: 100% 0; }
+  100% { background-position: 0 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-lens-ui="tr"].lens-pending::after { animation: none; }
+}
+`;
+
+let sheet: CSSStyleSheet | undefined;
+const shadows = new WeakMap<ShadowRoot, { users: number; remove: () => void }>();
+
+/** Share just the paragraph rules across open components. Leave page sheets intact. */
+export function styleTranslationRoot(block: HTMLElement): (() => void) | undefined {
+  const root = block.getRootNode();
+  if (!(root instanceof ShadowRoot)) return;
+  let entry = shadows.get(root);
+  if (!entry) {
+    try {
+      if (!sheet) {
+        const rules = new CSSStyleSheet();
+        rules.replaceSync(TRANSLATION_CSS);
+        sheet = rules;
+      }
+      root.adoptedStyleSheets = [...root.adoptedStyleSheets, sheet];
+      entry = { users: 0, remove() {
+        root.adoptedStyleSheets = root.adoptedStyleSheets.filter(s => s !== sheet);
+      } };
+    } catch {
+      const style = document.createElement("style");
+      style.dataset.lensUi = "style";
+      style.textContent = TRANSLATION_CSS;
+      root.append(style);
+      entry = { users: 0, remove: () => style.remove() };
+    }
+    shadows.set(root, entry);
+  }
+  const current = entry;
+  current.users++;
+  return () => {
+    if (--current.users) return;
+    shadows.delete(root);
+    current.remove();
+  };
+}
+
+const BASE_CSS = `
 /* ============================================================================
    AI Bilingual Translator — content (injected into arbitrary pages)
    Ink + single accent (teal). Near-monochrome ink, ONE focal accent per surface;
@@ -94,111 +248,7 @@ const CSS = `
   }
 }
 
-/* ============================================================================
-   Injected translation text.
-   Hardening first: these nodes live inside arbitrary page CSS, so every property
-   a host page commonly sets on its text containers (uppercase transforms, wide
-   letter-spacing, nowrap, text-indent, line-clamp, transparent text-fill for
-   gradient headings, floats) is neutralized here. Without this the translation
-   inherits styling meant for a headline and renders unreadable or invisible.
-   ============================================================================ */
-[data-lens-ui="tr"] {
-  float: none !important;
-  clear: none !important;
-  position: static !important;
-  visibility: visible !important;
-  opacity: 1 !important;
-  text-transform: none !important;
-  letter-spacing: normal !important;
-  word-spacing: normal !important;
-  white-space: normal !important;
-  text-indent: 0 !important;
-  text-align: start;
-  text-shadow: none !important;
-  text-decoration: none !important;
-  font-style: normal;
-  font-variant: normal;
-  -webkit-text-stroke: 0 !important;
-  -webkit-text-fill-color: currentColor !important;
-  -webkit-line-clamp: none !important;
-  max-height: none !important;
-  overflow: visible !important;
-  overflow-wrap: break-word;
-  word-break: normal;
-  user-select: text;
-  vertical-align: baseline;
-  box-decoration-break: clone;
-  -webkit-box-decoration-break: clone;
-  direction: inherit;
-  unicode-bidi: isolate;
-}
-
-/* Match the surrounding paragraph typography and use the selected translation colour. */
-.lens-block, .lens-inline {
-  color: var(--lens-color, #0F766E) !important;
-  background: none !important;
-  border: 0;
-  padding: 0;
-  font: inherit;
-  font-size: inherit;
-  font-weight: inherit;
-  line-height: inherit;
-}
-.lens-block {
-  display: block;
-  max-width: 100%;
-  margin: 0.28em 0 0.15em;
-  /* Own a full line in flex/grid parents instead of becoming a sibling column.
-     Ignored outside flex/grid, so it is safe to set unconditionally. Shrink is
-     left enabled (with min-width:0) so a nowrap flex row can never be forced to
-     overflow by the injected line. */
-  flex: 1 1 100%;
-  min-width: 0;
-  grid-column: 1 / -1;
-}
-.lens-inline {
-  display: inline;
-  margin-inline-start: 0.4em;
-}
-/* Translation-only mode: the translation IS the paragraph, so it must inherit
-   the page's own text styling rather than announce itself. */
-.lens-replace {
-  display: inline;
-  color: inherit;
-  background: transparent;
-  font: inherit;
-  line-height: inherit;
-}
-
-/* Pending: a one-line shimmer sized like the incoming text, so the real
-   translation replaces it without a second layout shift. No placeholder copy. */
-.lens-pending { color: transparent !important; background: transparent !important; }
-.lens-pending::after {
-  content: "";
-  display: inline-block;
-  width: 5.5em; max-width: 60%; height: 0.72em;
-  vertical-align: middle; border-radius: 4px;
-  background: linear-gradient(90deg, var(--lens-line) 25%, var(--lens-line-2) 37%, var(--lens-line) 63%);
-  background-size: 300% 100%;
-  animation: lens-shimmer 1.3s ease-in-out infinite;
-}
-.lens-error {
-  color: var(--lens-error) !important;
-  background: transparent !important;
-  font-size: clamp(11px, 0.82em, 14px);
-  opacity: 0.8;
-  cursor: help;
-}
-[data-lens="attr"] {
-  text-decoration: underline dotted var(--lens-border, #14b8a6);
-  text-underline-offset: 0.18em;
-  cursor: help;
-}
-
-@keyframes lens-shimmer {
-  0%   { background-position: 100% 0; }
-  100% { background-position: 0 0; }
-}
+${TRANSLATION_CSS}
 
 /* ============================================================================
    Selection toolbar — one flat hairline button. Click TRANSLATES (no caret).
@@ -285,8 +335,7 @@ const CSS = `
   font-size: 12px; line-height: 1.55;
 }
 /* Result is chrome (selection popover), so it tracks the surface-aware chrome
-   accent — NOT the per-page runtime payload color (--lens-color), which is a
-   light-mode preset and would fail contrast on the dark panel surface. */
+   accent independently of the user's paragraph palette. */
 .lens-panel-result {
   white-space: pre-wrap; color: var(--lens-accent);
   font-size: 15px; font-weight: 500; line-height: 1.65; min-height: 1.4em;
@@ -479,7 +528,6 @@ const CSS = `
   .lens-bubble:hover, .lens-mini:hover,
   .lens-auto[data-enabled="true"]:hover { transform: none !important; }
   .lens-bubble[data-busy="true"]::after { animation: none; }
-  .lens-pending::after { animation: none; }
 }
 
 /* ============================================================================

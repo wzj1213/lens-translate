@@ -92,3 +92,51 @@ export async function writing({ article, command, requests, set }) {
   assert.equal(await editor.innerHTML(), "<em>First</em> <b>Second</b>");
   assert.equal(await field.inputValue(), "Keep this edit.");
 }
+
+// Measure the actual paint color in sRGB, independent of CSS serialization.
+function ink(node) {
+  const context = document.createElement("canvas").getContext("2d");
+  context.fillStyle = getComputedStyle(node).color;
+  context.fillRect(0, 0, 1, 1);
+  const [r, g, b] = Array.from(context.getImageData(0, 0, 1, 1).data, byte => {
+    const v = byte / 255;
+    return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+
+export async function contrast({ article, command, set, requests }) {
+  const page = await article('<p style="color:#202020;background:white">Light reading.</p><div id="host"></div>');
+  const host = page.locator("#host");
+  await host.evaluate(el => {
+    const sheet = new CSSStyleSheet();
+    sheet.replaceSync("p { background: #17181b; color: white } span { display: inline }");
+    const root = el.attachShadow({ mode: "open" });
+    root.adoptedStyleSheets = [sheet];
+    root.innerHTML = "<p>Evening reading.</p><p>Another line.</p>";
+  });
+  await command(page, "TRANSLATE_PAGE");
+  const light = page.locator("article > p " + translation);
+  const dark = host.locator(translation).first();
+  await light.waitFor();
+  await dark.waitFor();
+  assert.equal(await dark.evaluate(node => getComputedStyle(node).display), "block");
+  assert.equal(await host.evaluate(el => el.shadowRoot.adoptedStyleSheets.length), 2);
+  const count = requests.length;
+  for (const translationColor of ["green", "blue", "purple", "amber", "black"]) {
+    await set({ translationColor });
+    await command(page, "REFRESH_SETTINGS");
+    assert.ok(1.05 / (await light.evaluate(ink) + 0.05) >= 4.5, translationColor + " on white");
+    assert.ok((await dark.evaluate(ink) + 0.05) / 0.06 >= 4.5, translationColor + " on charcoal");
+  }
+  await light.evaluate(node => {
+    node.parentNode.style.cssText = "background:black;color:white";
+    node.textContent = "أهلاً بالعالم";
+  });
+  assert.equal(await light.evaluate(node => getComputedStyle(node).direction), "rtl");
+  assert.ok(await light.evaluate(ink) > 0.5);
+  assert.equal(requests.length, count);
+  await command(page, "RESTORE_ORIGINAL");
+  assert.equal(await host.evaluate(el => el.shadowRoot.adoptedStyleSheets.length), 1);
+  assert.equal(await host.locator("p").first().innerText(), "Evening reading.");
+}
