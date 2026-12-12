@@ -148,7 +148,7 @@
     "message": "缓存"
   },
   "sectionSites": {
-    "message": "按站点规则"
+    "message": "网页自动翻译"
   },
   "sectionData": {
     "message": "备份"
@@ -306,7 +306,7 @@
     "message": "缓存已清空。"
   },
   "sitesEmpty": {
-    "message": "还没有按站点规则。可在下方添加域名规则。"
+    "message": "还没有站点规则，所有网站都跟随全局设置。"
   },
   "sitesAddPlaceholder": {
     "message": "example.com"
@@ -315,13 +315,13 @@
     "message": "添加规则"
   },
   "ruleAuto": {
-    "message": "自动"
+    "message": "跟随全局"
   },
   "ruleAlways": {
-    "message": "总是"
+    "message": "总是翻译"
   },
   "ruleNever": {
-    "message": "从不"
+    "message": "不自动翻译"
   },
   "ruleRemove": {
     "message": "删除"
@@ -855,5 +855,32 @@
   },
   "ruleSaved": {
     "message": "站点规则已保存"
+  },
+  "navSites": {
+    "message": "站点"
+  },
+  "sitesHint": {
+    "message": "可填域名或粘贴网址，规则也适用于子域名，更具体的规则优先。更改立即保存。"
+  },
+  "siteInvalid": {
+    "message": "请输入有效域名，或不带账号密码的 HTTP(S) 网址。"
+  },
+  "siteLabel": {
+    "message": "域名或网址"
+  },
+  "sectionToolbar": {
+    "message": "划词工具条"
+  },
+  "toolbarHint": {
+    "message": "在弹窗中设置例外，按协议、域名和端口分别生效。删除后恢复自动显示。"
+  },
+  "toolbarEmpty": {
+    "message": "还没有划词工具条例外。"
+  },
+  "filterSites": {
+    "message": "搜索域名或网址"
+  },
+  "sitesNotFound": {
+    "message": "没有匹配的站点。"
   }
 }

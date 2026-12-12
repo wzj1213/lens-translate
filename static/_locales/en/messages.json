@@ -148,7 +148,7 @@
     "message": "Cache"
   },
   "sectionSites": {
-    "message": "Per-site rules"
+    "message": "Automatic page translation"
   },
   "sectionData": {
     "message": "Backup"
@@ -306,7 +306,7 @@
     "message": "Cache cleared."
   },
   "sitesEmpty": {
-    "message": "No per-site rules yet. Add a hostname rule below."
+    "message": "No site rules yet. All sites use your global setting."
   },
   "sitesAddPlaceholder": {
     "message": "example.com"
@@ -315,13 +315,13 @@
     "message": "Add rule"
   },
   "ruleAuto": {
-    "message": "Auto"
+    "message": "Use global setting"
   },
   "ruleAlways": {
-    "message": "Always"
+    "message": "Always translate"
   },
   "ruleNever": {
-    "message": "Never"
+    "message": "Never auto-translate"
   },
   "ruleRemove": {
     "message": "Remove"
@@ -855,5 +855,32 @@
   },
   "ruleSaved": {
     "message": "Site rule saved"
+  },
+  "navSites": {
+    "message": "Sites"
+  },
+  "sitesHint": {
+    "message": "Enter a domain or paste a URL. Rules apply to subdomains too. A more specific rule takes priority. Changes save immediately."
+  },
+  "siteInvalid": {
+    "message": "Enter a valid domain or an HTTP(S) address without credentials."
+  },
+  "siteLabel": {
+    "message": "Domain or web address"
+  },
+  "sectionToolbar": {
+    "message": "Selection toolbar"
+  },
+  "toolbarHint": {
+    "message": "The popup sets exceptions for an exact address, including scheme and port. Remove one to show the toolbar automatically again."
+  },
+  "toolbarEmpty": {
+    "message": "No exceptions for the selection toolbar."
+  },
+  "filterSites": {
+    "message": "Search both lists by site"
+  },
+  "sitesNotFound": {
+    "message": "No matching sites."
   }
 }

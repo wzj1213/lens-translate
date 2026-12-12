@@ -17,15 +17,14 @@
           <button id="testButton" class="btn secondary" type="button" data-i18n="btnTest">Test connection</button>
           <button id="saveButton" class="btn" type="submit" form="settingsForm" data-i18n="btnSave">Save settings</button>
         </div>
+        <p id="status" class="status" role="status" aria-live="polite"></p>
       </header>
-
-      <p id="status" class="status" role="status" aria-live="polite"></p>
-
 
       <div class="layout">
         <nav class="side" id="sideNav">
           <button type="button" class="nav-item" data-target="access" data-i18n="navAccess">access</button>
           <button type="button" class="nav-item" data-target="translate" data-i18n="navTranslate">translate</button>
+          <button type="button" class="nav-item" data-target="sites" data-i18n="navSites">Sites</button>
           <button type="button" class="nav-item" data-target="data" data-i18n="navData">data</button>
           <button type="button" class="nav-item" data-target="help" data-i18n="navHelp">帮助</button>
         </nav>
@@ -233,19 +232,28 @@
             </div>
           </div>
         </section>
-        <section class="card">
-          <h2 data-i18n="sectionSites">Per-site rules</h2>
-          <div id="siteRules" class="site-rules"></div>
-          <div class="add-rule">
-            <input id="ruleHost" type="text" data-i18n-placeholder="sitesAddPlaceholder" placeholder="example.com" autocomplete="off" />
-            <select id="ruleMode">
-              <option value="auto" data-i18n="ruleAuto">Auto</option>
-              <option value="always" data-i18n="ruleAlways">Always</option>
-              <option value="never" data-i18n="ruleNever">Never</option>
-            </select>
-            <button id="addRule" class="btn secondary small" type="button" data-i18n="btnAddRule">Add rule</button>
-          </div>
         </section>
+        <section class="panel" data-panel="sites">
+          <input id="siteFilter" type="search" autocomplete="off" data-i18n-aria="filterSites" data-i18n-placeholder="filterSites" />
+          <section class="card">
+            <h2 data-i18n="sectionSites">Automatic translation</h2>
+            <p class="rule-info" data-i18n="sitesHint"></p>
+            <div class="add-rule">
+              <input id="ruleHost" type="text" data-i18n-aria="siteLabel" data-i18n-placeholder="sitesAddPlaceholder" autocomplete="off" spellcheck="false" />
+              <select id="ruleMode" data-i18n-aria="sectionSites">
+                <option value="auto" data-i18n="ruleAuto">Use default</option>
+                <option value="always" data-i18n="ruleAlways">Always</option>
+                <option value="never" data-i18n="ruleNever">Never</option>
+              </select>
+              <button id="addRule" class="btn secondary small" type="button" data-i18n="btnAddRule">Add rule</button>
+            </div>
+            <div id="siteRules" class="site-rules"></div>
+          </section>
+          <section class="card">
+            <h2 data-i18n="sectionToolbar">Selection toolbar</h2>
+            <p class="rule-info" data-i18n="toolbarHint"></p>
+            <div id="toolbarRules" class="site-rules"></div>
+          </section>
         </section>
         <section class="panel" data-panel="data">
         <section class="card">

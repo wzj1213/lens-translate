@@ -5,12 +5,12 @@ import { httpOrigin, normalizeEndpoint } from "@shared/endpoint";
 import { exportSettings, importSettings } from "./backup";
 import { sendToRuntime } from "@shared/messaging";
 import { editSettings, loadSettings, normalizeSettings } from "@shared/settings";
-import { removeSiteRule, upsertSiteRule } from "@shared/siteRules";
-import type { CacheStatsResponse, ProviderId, Settings, SiteRule, SiteRuleMode, ThemeMode } from "@shared/types";
+import { setupSites } from "./sites";
+import type { CacheStatsResponse, ProviderId, Settings, ThemeMode } from "@shared/types";
 
 const form = document.getElementById("settingsForm") as HTMLFormElement;
 const statusEl = document.getElementById("status") as HTMLElement;
-let currentRules: SiteRule[] = [];
+let renderSites: ReturnType<typeof setupSites>;
 let keyOrigin = "";
 let baseline: Settings;
 let requestId = 0;
@@ -29,10 +29,9 @@ async function init(): Promise<void> {
   populateDatalist("langList", TARGET_LANGUAGES);
 
   const settings = await loadSettings();
-  currentRules = settings.siteRules;
+  renderSites = setupSites(settings, setStatus);
   fillForm(settings);
   applyDocTheme(settings.theme);
-  renderRules();
   void refreshCacheStats();
 
   setupNav();
@@ -63,7 +62,6 @@ async function init(): Promise<void> {
   $("theme").addEventListener("change", () => applyDocTheme($("theme").value as ThemeMode));
   document.getElementById("testButton")!.addEventListener("click", onTest);
   document.getElementById("clearCache")!.addEventListener("click", onClearCache);
-  document.getElementById("addRule")!.addEventListener("click", onAddRule);
   document.getElementById("exportBtn")!.addEventListener("click", onExport);
   document.getElementById("importBtn")!.addEventListener("click", () => $("importFile").click());
   $("importFile").addEventListener("change", onImport);
@@ -232,9 +230,8 @@ async function onSave(event: Event): Promise<void> {
       }
       return changes;
     });
-    currentRules = settings.siteRules;
     fillForm(settings);
-    renderRules();
+    renderSites(settings);
     applyDocTheme(settings.theme);
     setStatus(t("statusSaved"), "success");
   } catch (error) {
@@ -302,73 +299,6 @@ async function onClearCache(): Promise<void> {
   }
 }
 
-// --- Per-site rules ---
-
-function renderRules(): void {
-  const container = document.getElementById("siteRules")!;
-  container.innerHTML = "";
-  if (!currentRules.length) {
-    const empty = document.createElement("div");
-    empty.className = "site-empty";
-    empty.textContent = t("sitesEmpty");
-    container.append(empty);
-    return;
-  }
-  for (const rule of currentRules) {
-    const row = document.createElement("div");
-    row.className = "site-rule";
-    const host = document.createElement("span");
-    host.className = "host";
-    host.textContent = rule.host;
-
-    const select = document.createElement("select");
-    for (const [value, label] of [["auto", t("ruleAuto")], ["always", t("ruleAlways")], ["never", t("ruleNever")]] as const) {
-      const opt = new Option(label, value);
-      if (value === rule.mode) opt.selected = true;
-      select.append(opt);
-    }
-    select.addEventListener("change", () => {
-      void persistRule(rule.host, select.value as SiteRuleMode);
-    });
-
-    const remove = document.createElement("button");
-    remove.type = "button";
-    remove.className = "btn secondary small";
-    remove.textContent = t("ruleRemove");
-    remove.addEventListener("click", () => {
-      void persistRule(rule.host, null);
-    });
-
-    row.append(host, select, remove);
-    container.append(row);
-  }
-}
-
-function onAddRule(): void {
-  const host = $("ruleHost").value.trim();
-  if (!host) return;
-  const mode = ($("ruleMode").value as SiteRuleMode) || "auto";
-  void persistRule(host, mode).then(ok => {
-    if (ok && $("ruleHost").value.trim() === host) $("ruleHost").value = "";
-  });
-}
-
-async function persistRule(host: string, mode: SiteRuleMode | null): Promise<boolean> {
-  try {
-    const stored = await editSettings(({ siteRules }) => ({
-      siteRules: mode ? upsertSiteRule(siteRules, host, mode) : removeSiteRule(siteRules, host),
-    }));
-    currentRules = stored.siteRules;
-    renderRules();
-    setStatus(t("ruleSaved"), "success");
-    return true;
-  } catch (error) {
-    renderRules();
-    setStatus(error instanceof Error ? error.message : t("toastFailed"), "error");
-    return false;
-  }
-}
-
 // --- Import / export ---
 
 function onExport(): void {
@@ -392,10 +322,9 @@ async function onImport(event: Event): Promise<void> {
   try {
     const data: unknown = JSON.parse(await file.text());
     const settings = await editSettings(latest => importSettings(data, latest));
-    currentRules = settings.siteRules;
     fillForm(settings);
     applyDocTheme(settings.theme);
-    renderRules();
+    renderSites(settings);
     setStatus(t("importOk"), "success");
   } catch {
     setStatus(t("importFail"), "error");
@@ -460,7 +389,10 @@ function setupNav(): void {
   };
 
   for (const b of items) {
-    b.addEventListener("click", () => show(b.dataset.target ?? ""));
+    b.addEventListener("click", () => {
+      show(b.dataset.target ?? "");
+      if (window.scrollY > 0) window.scrollTo(0, 0);
+    });
   }
   let initial = "";
   try {

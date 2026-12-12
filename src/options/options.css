@@ -91,13 +91,14 @@ body {
 
 /* ---- Header (sticky) ---- */
 .header {
+  flex-wrap: wrap;
   position: sticky;
   top: 0;
   z-index: 5;
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
-  gap: 24px;
+  gap: 10px 24px;
   padding: 20px 0 16px;
   margin-bottom: 16px;
   background: var(--bg);
@@ -125,8 +126,11 @@ body {
 
 /* ---- Status ---- */
 .status {
+  flex: 1 0 100%;
   min-height: 18px;
-  margin: 0 0 16px;
+  margin: 0;
+  max-height: 6em;
+  overflow: auto;
   overflow-wrap: anywhere;
   color: var(--muted);
   font-size: 13px;
@@ -495,5 +499,19 @@ input, select, textarea { scroll-margin-top: 145px; }
   .header-actions { flex-wrap: wrap; }
   .header-actions button { padding-inline: 12px; }
   .side { max-width: calc(100vw - 32px); }
-  .site-row, .site-rule { flex-wrap: wrap; }
+  .site-rule { flex-wrap: wrap; }
+  .site-rule .host { flex: 1 0 100%; }
+  .status { flex-basis: auto; max-width: 100%; }
+}
+
+.header-text { flex: 1; }
+#siteFilter { width: 100%; margin: 0 0 14px; }
+.rule-info, .site-empty { font-size: 13px; color: var(--muted); line-height: 1.6; margin: 0; }
+.rule-info { margin-bottom: 12px; }
+.site-rules { margin: 14px 0 0; }
+#ruleHost[aria-invalid=true] { border-color: var(--danger); }
+@media (max-width: 720px) {
+  .site-rule { gap: 8px; }
+  .add-rule input { flex-basis: 100%; }
+  .nav-item { padding: 8px; }
 }
