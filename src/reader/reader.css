@@ -111,6 +111,7 @@ textarea {
 textarea::placeholder { color: var(--muted); }
 .action { margin: 14px 0 18px; padding-bottom: 20px; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
 .action button { flex: 1 1 auto; }
+#target { flex: 0 1 auto; max-width: 50%; margin-inline-end: auto; min-height: 30px; padding: 3px 6px; }
 #result { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 17px; line-height: 1.8; min-height: 60px; }
 #result:empty::before { content: attr(data-empty); color: var(--muted); font-size: 14px; }
 
@@ -137,6 +138,8 @@ textarea::placeholder { color: var(--muted); }
   #welcome { margin-top: 24px; }
   #preview { max-height: 32dvh; }
   #reading { padding: 12px; }
+  .heading { gap: 6px; flex-wrap: wrap; }
+  #target { max-width: 46%; }
   #ocrControls .row { gap: 6px; }
   #ocrControls button, #ocrControls select { padding-inline: 7px; font-size: 12px; }
 }

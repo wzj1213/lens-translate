@@ -1,3 +1,4 @@
+import { TARGET_LANGUAGES, bcp47For } from "@shared/constants";
 import { applyDocTheme } from "@shared/theme";
 import type { ThemeMode } from "@shared/types";
 import type { PDFDocumentProxy } from "pdfjs-dist";
@@ -17,6 +18,7 @@ const file = el<HTMLInputElement>("file");
 const image = el<HTMLImageElement>("image");
 const pageField = el<HTMLInputElement>("pageNumber");
 const language = el<HTMLSelectElement>("ocrLang");
+const target = el<HTMLSelectElement>("target");
 const mode = new URLSearchParams(location.search);
 const imageMode = mode.get("mode") === "image" || location.pathname.endsWith("/image.html");
 let pdf: PDFDocumentProxy | undefined;
@@ -25,7 +27,10 @@ let imageUrl = "";
 let pageNumber = 1;
 let pageText = "";
 let zoom = 100;
-let task: AbortController | null = null;
+type Task = "readerLoading" | "ocrLoading" | "translating";
+let task: { type: Task; controller: AbortController } | null = null;
+let targetOverride = "";
+let defaultTarget = "";
 let scanned = false;
 let pasted = false;
 let retry: (() => void) | undefined;
@@ -39,18 +44,22 @@ function paintTheme(): void {
 paintTheme();
 systemTheme.addEventListener("change", paintTheme);
 let revision = 0;
-async function refreshTheme(): Promise<void> {
+async function refreshPreferences(): Promise<void> {
   const current = ++revision;
   const settings = await getPageSettings().catch(() => null);
   if (settings && revision === current) {
+    if (defaultTarget !== settings.targetLang) {
+      defaultTarget = settings.targetLang;
+      populateTargets();
+    }
     theme = settings.theme;
     paintTheme();
   }
 }
-void refreshTheme();
-window.addEventListener("focus", refreshTheme);
+void refreshPreferences();
+window.addEventListener("focus", refreshPreferences);
 chrome.runtime.onMessage.addListener(message => {
-  if (message?.type === "READER_THEME_CHANGED") void refreshTheme();
+  if (message?.type === "READER_SETTINGS_CHANGED") void refreshPreferences();
 });
 document.documentElement.lang = chrome.i18n.getUILanguage();
 result.dataset.empty = t("readerResultPlaceholder");
@@ -61,7 +70,31 @@ function status(message: string, tone: "info" | "error" = "info"): void {
   el("status").dataset.tone = tone;
 }
 
+function populateTargets(): void {
+  const languages = new Set([defaultTarget, ...TARGET_LANGUAGES, targetOverride]);
+  languages.delete("");
+  target.replaceChildren(...[...languages].map(language => new Option(language, language)));
+  const value = targetOverride || defaultTarget;
+  if (value && value !== target.dataset.active) {
+    target.dataset.active = value;
+    if (task?.type === "translating" || result.textContent) resetTranslation();
+  }
+  target.value = value;
+}
+
+function resetTranslation(): void {
+  if (task?.type === "translating") stop();
+  result.textContent = "";
+  if (source.value.trim()) {
+    retry = undefined;
+    status(t("readerRetarget"));
+  }
+  update();
+}
+
 function update(): void {
+  source.readOnly = task?.type === "readerLoading";
+  target.disabled = !defaultTarget || Boolean(task && task.type !== "translating");
   button("translate").disabled = !source.value.trim() || Boolean(task);
   button("copySource").disabled = !source.value.trim();
   button("copyResult").disabled = !result.textContent || Boolean(task);
@@ -76,28 +109,31 @@ function update(): void {
 
 function stop(): void {
   retry = undefined;
-  task?.abort();
+  if (task?.type === "translating") result.textContent = "";
+  task?.controller.abort();
   task = null;
   update();
 }
 
-async function run(message: string, work: (signal: AbortSignal) => Promise<void>): Promise<void> {
+async function run(type: Task, work: (signal: AbortSignal) => Promise<void>): Promise<void> {
   stop();
   const controller = new AbortController();
-  task = controller;
+  task = { type, controller };
   update();
-  status(message);
+  status(t(type));
   try {
     await work(controller.signal);
   } catch (error) {
     if (controller.signal.aborted) return;
     const reason = error instanceof Error ? error.message : String(error);
     if (pdf && el("sheet").hidden) retry = () => { void showPage(pageNumber); };
-    else if (message === t("translating")) retry = () => { void translate(); };
-    else if (message === t("ocrLoading")) retry = () => { void readImage(); };
+    else if (type === "translating") {
+      result.textContent = "";
+      retry = () => { void translate(); };
+    } else if (type === "ocrLoading") retry = () => { void readImage(); };
     status(reason || t("toastFailed"), "error");
   } finally {
-    if (task === controller) {
+    if (task?.controller === controller) {
       task = null;
       update();
     }
@@ -114,6 +150,7 @@ function setZoom(value: number): void {
 
 function clearText(): void {
   source.value = "";
+  el("reading").scrollTop = 0;
   result.textContent = "";
   pageText = "";
   scanned = false;
@@ -129,6 +166,10 @@ function resetDocument(): void {
   if (pdf) void pdf.loadingTask.destroy().catch(() => {});
   pdf = undefined;
   picture = undefined;
+  if (targetOverride) {
+    targetOverride = "";
+    populateTargets();
+  }
   pasted = false;
   pageNumber = 1;
   if (imageUrl) URL.revokeObjectURL(imageUrl);
@@ -149,8 +190,18 @@ async function translate(): Promise<void> {
   if (!text) return;
   result.textContent = "";
   const hint = scanned ? ({ eng: "en", chi_sim: "zh", jpn: "ja" }[language.value]) : "";
-  await run(t("translating"), async signal => {
-    const output = await translateText(text, { sourceHint: hint, signal });
+  await run("translating", async signal => {
+    const lang = targetOverride || defaultTarget;
+    result.lang = bcp47For(lang) ?? "";
+    const output = await translateText(text, {
+      targetLang: lang || undefined, sourceHint: hint, signal,
+      onDelta: chunk => {
+        if (signal.aborted) return;
+        const tail = result.lastChild;
+        if (tail instanceof Text) tail.appendData(chunk);
+        else result.append(chunk);
+      },
+    });
     signal.throwIfAborted();
     result.textContent = output;
     status(t("panelTranslated"));
@@ -160,6 +211,7 @@ async function translate(): Promise<void> {
 function selectText(text: string): void {
   scanned = false;
   source.value = text;
+  el("reading").scrollTop = 0;
   void translate();
 }
 
@@ -167,7 +219,7 @@ async function readImage(): Promise<void> {
   const input = picture ?? (!el("sheet").hidden ? el<HTMLCanvasElement>("canvas") : undefined);
   if (!input) return;
   const selected = language.value;
-  await run(t("ocrLoading"), async signal => {
+  await run("ocrLoading", async signal => {
     const text = await recognize(input, selected, signal, message => { if (!signal.aborted) status(message); });
     signal.throwIfAborted();
     if (!text) { status(t("ocrEmpty"), "error"); return; }
@@ -201,7 +253,7 @@ async function showPage(number: number): Promise<void> {
   button("prev").disabled = number === 1;
   button("next").disabled = number === doc.numPages;
   clearText();
-  await run(t("readerLoading"), async signal => {
+  await run("readerLoading", async signal => {
     const page = await doc.getPage(number);
     signal.throwIfAborted();
     const view = await renderPdf(page, signal, text => {
@@ -255,13 +307,13 @@ function openLocal(selected: File, fromClipboard = false): void {
   resetDocument();
   pasted = fromClipboard;
   const name = fromClipboard ? t("readerClipboard") : selected.name;
-  void run(t("readerLoading"), signal => display(selected, isPdf(selected), name, signal));
+  void run("readerLoading", signal => display(selected, isPdf(selected), name, signal));
 }
 
 function openRemote(url: string, pdfMode: boolean): void {
   resetDocument();
   if (!url) { status(t("readerUseFile"), "error"); return; }
-  void run(t("readerLoading"), async signal => {
+  void run("readerLoading", async signal => {
     const blob = await fetchFile(url, pdfMode, signal);
     const name = url.startsWith("data:") ? t("imageTitle") : new URL(url).pathname.split("/").pop();
     await display(blob, pdfMode, name || (pdfMode ? "PDF" : t("imageTitle")), signal);
@@ -317,6 +369,12 @@ pageField.onkeydown = event => {
   if (event.key === "Enter") pageField.blur();
   if (event.key === "Escape") { pageField.value = String(pageNumber); pageField.blur(); }
 };
+target.onchange = () => {
+  if (!target.value || target.value === target.dataset.active) return;
+  targetOverride = target.value === defaultTarget ? "" : target.value;
+  target.dataset.active = target.value;
+  resetTranslation();
+};
 language.onchange = () => {
   if (picture || scanned) void readImage();
   else if (task) cancel();
@@ -345,7 +403,7 @@ document.addEventListener("keydown", event => {
     void translate();
     return;
   }
-  if (event.key === "Escape" && event.target !== pageField && event.target !== language) { cancel(); return; }
+  if (event.key === "Escape" && event.target !== pageField && event.target !== language && event.target !== target) { cancel(); return; }
   if (event.target instanceof Element && event.target.closest("input,textarea,select,[contenteditable]")) return;
   if (!pdf || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
   if (event.key === "ArrowRight" || event.key === "ArrowLeft") {

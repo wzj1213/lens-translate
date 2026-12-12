@@ -107,4 +107,32 @@ export async function reader({ browser, base, requests, set }) {
   await waitForReview();
   assert.equal(requests.length, 3);
   assert.equal(await result.textContent(), "");
+
+  const target = page.locator("#target");
+  assert.equal(await target.inputValue(), "简体中文");
+  await page.fill("#source", "Stream this text");
+  await page.click("#translate");
+  await until(async () => await result.textContent() === "First part");
+  assert.equal(await page.isDisabled("#copyResult"), true);
+  await target.selectOption("日本語");
+  assert.equal(await result.textContent(), "");
+  assert.equal(await page.inputValue("#source"), "Stream this text");
+  assert.equal(requests.length, 4);
+  await page.click("#translate");
+  await until(async () => await result.textContent() === "First part second part" && await page.isEnabled("#copyResult"));
+  assert.match(requests.at(-1).raw, /日本語/);
+  assert.equal(await result.getAttribute("lang"), "ja");
+  await set({ targetLang: "Deutsch" });
+  await until(async () => (await target.locator("option").first().textContent()) === "Deutsch");
+  assert.equal(await target.inputValue(), "日本語");
+  await page.setInputFiles("#file", { name: "another.pdf", mimeType: "application/pdf", buffer: pdf });
+  await page.locator(".region").first().waitFor();
+  assert.equal(await target.inputValue(), "Deutsch");
+  await page.fill("#source", "Stream this text");
+  await page.click("#translate");
+  await until(async () => await result.textContent() === "First part");
+  await page.click("#next");
+  await page.locator("#ocrControls").waitFor();
+  assert.equal(await result.textContent(), "");
+  assert.equal(await page.inputValue("#source"), "");
 }

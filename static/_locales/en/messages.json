@@ -971,5 +971,11 @@
   },
   "errNetwork": {
     "message": "Cannot reach the model service. Check the endpoint and make sure the server is running."
+  },
+  "readerTarget": {
+    "message": "Translation language for this file"
+  },
+  "readerRetarget": {
+    "message": "Language changed. Choose Translate text when ready."
   }
 }

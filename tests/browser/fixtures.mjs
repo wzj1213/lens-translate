@@ -43,6 +43,14 @@ function respond(request, response, requests) {
         response.end(JSON.stringify({ error: { message: "Check service account private-diagnostics@test.example" } }));
         return;
       }
+      if (text === "Stream this text") {
+        response.setHeader("Content-Type", "text/event-stream");
+        const frame = content => "data: " + JSON.stringify({ choices: [{ delta: { content } }] }) + "\n\n";
+        response.write(frame("First part"));
+        await delay(700);
+        if (!response.destroyed) response.end(frame(" second part") + "data: [DONE]\n\n");
+        return;
+      }
       if (text.includes("Slow response")) await delay(600);
       const content = payload.items ? JSON.stringify({ items: payload.items.map(item => ({
         id: item.id, translated: "OK " + item.text,

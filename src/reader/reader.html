@@ -88,7 +88,8 @@
         <button id="fullPage" type="button" data-i18n="readerFull" hidden>Translate page</button>
       </div>
       <div class="row heading">
-        <h2 data-i18n="readerResult">Translation</h2>
+        <h2><label data-i18n="readerResult" for="target">Translation</label></h2>
+        <select id="target" data-i18n-title="readerTarget" data-i18n-aria="readerTarget"></select>
         <button id="copyResult" type="button" class="text" data-i18n="panelCopy" disabled>Copy</button>
       </div>
       <div id="result" dir="auto" aria-live="polite"></div>
