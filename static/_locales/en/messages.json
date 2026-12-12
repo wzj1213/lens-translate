@@ -720,5 +720,8 @@
   },
   "cacheClearFailed": {
     "message": "Couldn’t clear the translation cache. Try again."
+  },
+  "inputNeedDraft": {
+    "message": "Focus an editable text field first. Passwords and payment fields are excluded."
   }
 }

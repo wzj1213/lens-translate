@@ -8,7 +8,7 @@ import { ensureExtensionContext, formatContentError, isTopFrame } from "@content
 import { FloatingBubble } from "@features/translate/content/bubble";
 import { CaptionTranslator } from "./captions";
 import { HoverTranslator } from "./hover";
-import { inputUndoKey, undoInput, translateFocusedInput } from "@features/translate/content/inputBox";
+import { cancelDrafts, inputUndoKey, undoInput, translateFocusedInput } from "@features/translate/content/inputBox";
 import { paragraphText, setTranslateUiText, shouldSkipElement, type ParaUnit } from "@features/translate/content/paragraphGrouper";
 import { Renderer } from "@features/translate/content/render";
 import { SelectionTranslator } from "@features/translate/content/selection";
@@ -81,6 +81,7 @@ export class TranslatorApp {
   private readonly onPageHide = (event: PageTransitionEvent): void => {
     hideToast();
     this.stopSession();
+    cancelDrafts();
     this.auto.disable();
     this.autoActive = false;
     this.hover.clear();
@@ -121,6 +122,7 @@ export class TranslatorApp {
 
   private applySettings(settings: PageSettings): void {
     const prev = this.settings;
+    if (prev && prev.writingLang !== settings.writingLang) cancelDrafts();
     const auto = settings.auto;
     if (auto !== this.autoWanted()) {
       this.autoPaused = false;
@@ -136,6 +138,7 @@ export class TranslatorApp {
       this.autoActive = false;
       this.stopSession();
       this.renderer.restoreAll();
+      cancelDrafts();
       this.selection.cancel();
       this.captions.stop();
       this.hover.clear();

@@ -720,5 +720,8 @@
   },
   "cacheClearFailed": {
     "message": "未能清空译文缓存，请重试。"
+  },
+  "inputNeedDraft": {
+    "message": "请先聚焦可编辑的文本框。密码、验证码和付款信息不参与翻译。"
   }
 }

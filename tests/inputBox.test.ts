@@ -43,3 +43,67 @@ it("uses a one-shot language override without overwriting subsequent typing", as
   field.value += "!";
   expect(undoInput()).toBe(false);
 });
+
+it.each(["disabled", "readonly", 'autocomplete="one-time-code"', 'autocomplete="cc-number"', 'type="password"', 'aria-readonly="true"'])(
+  "never translates an ineligible control (%s)", async attr => {
+    document.body.innerHTML = "<input " + attr + " value='untouched'>";
+    document.querySelector("input")!.focus();
+    await translateFocusedInput();
+    expect(translateText).not.toHaveBeenCalled();
+  });
+
+it("aborts early on typing even when the draft subsequently has its original value", async () => {
+  let finish!: (value: string) => void;
+  vi.mocked(translateText).mockReturnValueOnce(new Promise(resolve => { finish = resolve; }));
+  const field = draft("Email text");
+  const work = translateFocusedInput();
+  await Promise.resolve();
+  field.dispatchEvent(new Event("input"));
+  expect(vi.mocked(translateText).mock.calls[0][1]?.signal?.aborted).toBe(true);
+  finish("Stale translation"); await work;
+  expect(field.value).toBe("Email text");
+  expect(undoInput()).toBe(false);
+});
+
+it("lets undo cancel a pending translation and ignores its result", async () => {
+  let finish!: (value: string) => void;
+  vi.mocked(translateText).mockReturnValueOnce(new Promise(resolve => { finish = resolve; }));
+  const field = draft("Never overwrite this.");
+  const work = translateFocusedInput();
+  await Promise.resolve();
+  expect(undoInput()).toBe(true);
+  finish("Late result"); await work;
+  expect(field.value).toBe("Never overwrite this.");
+});
+
+it("does not replace a control after focus moves or the editor becomes readonly", async () => {
+  const field = draft("Original");
+  vi.mocked(translateText).mockImplementationOnce(async () => { field.readOnly = true; return "new value"; });
+  await translateFocusedInput();
+  expect(field.value).toBe("Original");
+  field.readOnly = false;
+  vi.mocked(translateText).mockImplementationOnce(async () => { draft("Other control"); return "new value"; });
+  await translateFocusedInput();
+  expect(field.value).toBe("Original");
+});
+
+it("restores the selected range and notifies controlled fields", async () => {
+  const field = draft("A draft.");
+  field.setSelectionRange(2, 5);
+  const handler = vi.fn();
+  field.addEventListener("input", handler);
+  vi.mocked(translateText).mockResolvedValueOnce("Un brouillon.");
+  await translateFocusedInput();
+  expect(undoInput()).toBe(true);
+  expect([field.selectionStart, field.selectionEnd]).toEqual([2, 5]);
+  expect(handler).toHaveBeenCalledTimes(2);
+});
+
+it("does not undo an unrelated draft supplied by the website", async () => {
+  const field = draft("Before submit");
+  field.addEventListener("input", () => { field.value = "New message"; }, { once: true });
+  vi.mocked(translateText).mockResolvedValueOnce("Avant envoi");
+  await translateFocusedInput();
+  expect(undoInput()).toBe(false);
+  expect(field.value).toBe("New message");
+});
