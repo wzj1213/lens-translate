@@ -17,6 +17,7 @@
     "test:watch": "vitest",
     "test:browser": "npm run build && node tests/browser/run.mjs",
     "check": "npm run typecheck && npm test && npm run build",
+    "check:download": "node scripts/check-download.mjs",
     "icons": "node scripts/gen-icons.mjs",
     "clean": "rm -rf dist"
   },

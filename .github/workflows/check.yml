@@ -25,6 +25,8 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
+      - name: Check the committed download and both illustrated guides
+        run: npm run check:download
       - run: npm run typecheck
       - run: npm test
       - run: npm run package
