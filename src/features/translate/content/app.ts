@@ -33,7 +33,7 @@ const isUserInitiated = (mode: SubmitMode): boolean => mode !== "auto";
 
 export class TranslatorApp {
   private settings: PageSettings | null = null;
-  private readonly renderer = new Renderer(block => this.auto.refresh(block));
+  private readonly renderer = new Renderer(block => this.auto.refresh(block), active => this.bubble.setActive(active));
   private readonly captions = new CaptionTranslator();
   private readonly hover = new HoverTranslator();
   private sampleUrl = "";

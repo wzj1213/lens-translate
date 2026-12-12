@@ -178,3 +178,48 @@ export async function components({ article, command, set }) {
   await page.locator("section").evaluate(el => { el.remove(); });
   await until(async () => (await command(page, "GET_STATUS")).translated === 0);
 }
+
+export async function floating({ article, command, set, get, requests }) {
+  await set({ floatingBubbleEnabled: true });
+  const page = await article("<p>Reading by the lake.</p>");
+  const wrap = page.locator(".lens-bubble-wrap");
+  const main = page.locator(".lens-bubble");
+  const title = await main.getAttribute("aria-label");
+  await main.click();
+  await until(async () => (await command(page, "GET_STATUS")).translated === 1);
+  assert.notEqual(await main.getAttribute("aria-label"), title);
+  await main.click();
+  await until(async () => !(await command(page, "GET_STATUS")).active);
+  assert.equal(await main.getAttribute("aria-label"), title);
+  assert.equal(requests.length, 1);
+  await page.mouse.move(500, 500);
+  await main.focus();
+  await page.keyboard.press("Tab");
+  assert.ok(await page.locator(".lens-auto").evaluate(el => el === document.activeElement));
+  await page.keyboard.press("Tab");
+  assert.ok(await page.locator(".lens-mode").evaluate(el => el === document.activeElement));
+  await page.keyboard.press("Enter");
+  await until(async () => (await get()).displayMode === "replace");
+  await page.keyboard.press("Escape");
+  assert.equal(await wrap.getAttribute("data-open"), "false");
+  const position = await main.boundingBox();
+  await page.mouse.move(position.x + 19, position.y + 19);
+  await page.mouse.down();
+  await page.mouse.move(98, 90, { steps: 8 });
+  await page.mouse.up();
+  await until(async () => (await main.boundingBox()).x < 120);
+  assert.equal(await wrap.getAttribute("data-flip"), "down");
+  // Dropping closes the menu until the pointer re-enters the button.
+  await page.mouse.move(500, 500);
+  await main.hover();
+  await page.locator(".lens-close").click();
+  await main.waitFor({ state: "detached" });
+  await set({ floatingBubbleEnabled: true });
+  await main.waitFor();
+  assert.ok((await main.boundingBox()).x < 120);
+  assert.equal(requests.length, 1);
+  await main.hover();
+  await page.locator(".lens-auto").click();
+  await until(async () => (await command(page, "GET_STATUS")).translated === 1);
+  assert.deepEqual((await get()).siteRules, [{ host: "127.0.0.1", mode: "always" }]);
+}

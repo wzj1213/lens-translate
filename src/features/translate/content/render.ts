@@ -34,7 +34,8 @@ export class Renderer {
   appliedCount = 0;
   failedCount = 0;
 
-  constructor(private onChange?: (block: HTMLElement) => void) {}
+  constructor(private onChange?: (block: HTMLElement) => void,
+      private onActive?: (active: boolean) => void) {}
 
   setDisplayMode(mode: DisplayMode): void {
     if (mode === this.displayMode) return;
@@ -76,6 +77,7 @@ export class Renderer {
       record.tr = tr;
     }
     this.records.set(id, record);
+    if (this.records.size === 1) this.onActive?.(true);
     this.watch(block);
   }
 
@@ -191,7 +193,10 @@ export class Renderer {
       delete unit.block.dataset.lens;
       delete unit.block.dataset.lensId;
     }
-    if (!this.records.size) this.stopWatching();
+    if (!this.records.size) {
+      this.stopWatching();
+      this.onActive?.(false);
+    }
   }
 
   private hasShadowRecords = false;

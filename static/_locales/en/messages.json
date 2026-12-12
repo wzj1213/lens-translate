@@ -497,7 +497,7 @@
     "message": "Failed"
   },
   "badge": {
-    "message": "ZH"
+    "message": "Tr"
   },
   "navAccess": {
     "message": "Access"
@@ -977,5 +977,11 @@
   },
   "readerRetarget": {
     "message": "Language changed. Choose Translate text when ready."
+  },
+  "badgeBilingual": {
+    "message": "2"
+  },
+  "badgeTranslation": {
+    "message": "1"
   }
 }

@@ -977,5 +977,11 @@
   },
   "readerRetarget": {
     "message": "已切换目标语言。点「翻译文字」重新翻译。"
+  },
+  "badgeBilingual": {
+    "message": "双"
+  },
+  "badgeTranslation": {
+    "message": "单"
   }
 }

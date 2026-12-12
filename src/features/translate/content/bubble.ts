@@ -31,6 +31,7 @@ export class FloatingBubble {
   private autoEnabled = false;
   private displayMode: DisplayMode = "bilingual";
   private busy = false;
+  private active = false;
   private closeTimer: number | null = null;
 
   // Drag state.
@@ -43,7 +44,8 @@ export class FloatingBubble {
   constructor(private readonly handlers: BubbleHandlers) {}
 
   mount(): void {
-    if (this.wrap || !document.documentElement) return;
+    if (this.wrap?.isConnected || !document.documentElement) return;
+    if (this.wrap) this.unmount();
     injectStyles();
 
     const wrap = document.createElement("div");
@@ -56,16 +58,14 @@ export class FloatingBubble {
     actions.className = "lens-actions";
 
     const autoBtn = miniButton("lens-auto", "A", t("bubbleAuto"), t("autoTranslate"));
-    const modeBtn = miniButton("lens-mode", "双", t("bubbleMode"), t("labelDisplayMode"));
+    const modeBtn = miniButton("lens-mode", t("badgeBilingual"), t("bubbleMode"), t("labelDisplayMode"));
     const closeBtn = miniButton("lens-close", "✕", t("bubbleClose"), t("disableBubble"));
     actions.append(autoBtn, modeBtn, closeBtn);
 
     const main = document.createElement("button");
     main.type = "button";
     main.className = "lens-bubble";
-    main.dataset.busy = "false";
-    main.setAttribute("aria-label", t("translatePage"));
-    main.title = t("translatePage");
+    wrap.setAttribute("aria-keyshortcuts", "Escape");
     const label = document.createElement("span");
     label.textContent = t("badge");
     main.appendChild(label);
@@ -107,7 +107,13 @@ export class FloatingBubble {
       el.addEventListener("mouseleave", scheduleClose);
     }
 
-    wrap.append(actions, main);
+    wrap.append(main, actions);
+    wrap.addEventListener("keydown", event => {
+      if (event.key !== "Escape") return;
+      event.stopPropagation();
+      wrap.dataset.open = "false";
+      if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+    });
     document.documentElement.appendChild(wrap);
     this.wrap = wrap;
     this.main = main;
@@ -115,8 +121,13 @@ export class FloatingBubble {
     this.modeBtn = modeBtn;
 
     window.addEventListener("resize", this.onResize);
-    this.updateMenuPlacement();
-    this.restorePosition();
+    if (this.pos) this.setPosition(this.pos.x, this.pos.y);
+    else {
+      this.updateMenuPlacement();
+      this.restorePosition();
+    }
+    this.setBusy(this.busy);
+    this.refreshAction();
     this.refresh();
   }
 
@@ -131,11 +142,26 @@ export class FloatingBubble {
     this.main = null;
     this.autoBtn = null;
     this.modeBtn = null;
+    this.pointerStart = null;
+    this.originStart = null;
+    this.suppressClick = false;
     this.dragging = false;
   }
 
   get mounted(): boolean {
     return Boolean(this.wrap);
+  }
+
+  setActive(active: boolean): void {
+    this.active = active;
+    this.refreshAction();
+  }
+
+  private refreshAction(): void {
+    if (!this.main) return;
+    const action = t(this.active ? "showOriginal" : "translatePage");
+    this.main.setAttribute("aria-label", action);
+    this.main.title = action;
   }
 
   setBusy(busy: boolean): void {
@@ -145,7 +171,7 @@ export class FloatingBubble {
       this.main.setAttribute("aria-busy", busy ? "true" : "false");
       if (!busy) {
         this.main.style.removeProperty("--lens-progress");
-        this.main.title = t("translatePage"); // clear a stale "翻译中 3/40" tooltip
+        this.refreshAction();
       }
     }
   }
@@ -155,7 +181,8 @@ export class FloatingBubble {
     if (!this.main) return;
     const pct = total > 0 ? Math.max(2, Math.min(100, Math.round((done / total) * 100))) : 0;
     this.main.style.setProperty("--lens-progress", `${pct}%`);
-    this.main.title = total > 0 && done < total ? `${t("translating")} ${done}/${total}` : t("translatePage");
+    if (total <= 0 || done >= total) { this.refreshAction(); return; }
+    this.main.title = `${t("translating")} ${done}/${total}`;
   }
 
   setAutoEnabled(enabled: boolean): void {
@@ -280,19 +307,19 @@ export class FloatingBubble {
     if (this.autoBtn) {
       this.autoBtn.dataset.enabled = this.autoEnabled ? "true" : "false";
       this.autoBtn.setAttribute("aria-pressed", this.autoEnabled ? "true" : "false");
-      this.autoBtn.title = this.autoEnabled ? t("autoOff") : t("autoOn");
+      this.autoBtn.title = this.autoEnabled ? t("autoOn") : t("autoOff");
       setLabel(this.autoBtn, t("bubbleAuto"), this.autoEnabled ? t("stateOn") : t("stateOff"));
     }
     if (this.modeBtn) {
       const bilingual = this.displayMode === "bilingual";
       this.modeBtn.dataset.mode = this.displayMode;
-      const label = bilingual ? t("displayBilingual") : t("displayReplace");
+      const label = bilingual ? t("displayReplace") : t("displayBilingual");
       this.modeBtn.title = label;
       this.modeBtn.setAttribute("aria-label", label);
-      setIcon(this.modeBtn, bilingual ? "双" : "单");
+      setIcon(this.modeBtn, t(bilingual ? "badgeBilingual" : "badgeTranslation"));
       setLabel(this.modeBtn, t("bubbleMode"), bilingual ? t("modeShortBilingual") : t("modeShortReplace"));
     }
-    if (this.main) this.main.dataset.busy = this.busy ? "true" : "false";
+    if (!this.busy) this.refreshAction();
   }
 }
 
