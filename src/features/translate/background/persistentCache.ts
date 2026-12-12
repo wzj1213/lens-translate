@@ -3,9 +3,7 @@ import { LRUCache } from "@shared/lruCache";
 import type { CacheStats } from "@shared/types";
 
 interface StoredEntry {
-  /** translated text */
   t: string;
-  /** created-at epoch ms */
   c: number;
 }
 
@@ -14,70 +12,105 @@ export interface PersistentCacheOptions {
   memoryLimit?: number;
 }
 
-/**
- * Two-tier cache: an in-memory LRU in front of a bounded, prefix-scoped
- * chrome.storage.local store. Stale entries are deleted on read and a debounced
- * single-flight sweep trims expired keys and evicts the oldest beyond maxEntries.
- */
+const isCacheKey = (key: string) => key.startsWith(CACHE_PREFIX);
+const READ_CHUNK = 512;
+
+function fresh(entry: unknown, now: number, ttl: number): entry is StoredEntry {
+  const value = entry as StoredEntry | undefined;
+  return Boolean(value && typeof value.t === "string" && value.t.length > 0 &&
+    Number.isFinite(value.c) && now - value.c >= 0 && now - value.c < ttl);
+}
+
+async function cacheKeys(): Promise<string[]> {
+  const storage = chrome.storage.local;
+  // Older Chrome versions don't support key enumeration without reading values.
+  const keys = storage.getKeys ? await storage.getKeys() : Object.keys(await storage.get(null));
+  return keys.filter(isCacheKey);
+}
+
+/** Mutations, expiry and clear run in submission order across all worker ports. */
 export class PersistentCache {
-  private memory: LRUCache<StoredEntry>;
+  private readonly memory: LRUCache<StoredEntry>;
   private maxEntries: number;
   private sweepTimer: ReturnType<typeof setTimeout> | null = null;
-  private sweeping = false;
   private pendingSweepTtl = 0;
+  private queue: Promise<void> = Promise.resolve();
+  private epoch = 0;
 
   constructor(options: PersistentCacheOptions) {
-    this.maxEntries = Math.max(100, options.maxEntries);
+    this.maxEntries = Math.max(1, options.maxEntries);
     this.memory = new LRUCache<StoredEntry>(options.memoryLimit ?? MEMORY_CACHE_LIMIT);
   }
 
-  setMaxEntries(value: number): void {
-    this.maxEntries = Math.max(100, value);
+  /** Capture before a request. Clearing also discards writes returning later. */
+  get generation(): number {
+    return this.epoch;
   }
 
-  async getMany(keys: string[], ttlMs: number): Promise<Map<string, string>> {
-    const result = new Map<string, string>();
-    const now = Date.now();
-    const missing: string[] = [];
+  setMaxEntries(value: number): void {
+    this.maxEntries = Math.max(1, value);
+  }
 
-    for (const key of keys) {
-      const mem = this.memory.get(key);
-      if (mem && now - mem.c < ttlMs) result.set(key, mem.t);
-      else missing.push(key);
-    }
-    if (!missing.length) return result;
-
-    const stored = await chrome.storage.local.get(missing).catch(() => ({}) as Record<string, unknown>);
-    const expired: string[] = [];
-    for (const key of missing) {
-      const entry = stored[key] as StoredEntry | undefined;
-      if (entry && typeof entry.t === "string" && now - entry.c < ttlMs) {
-        result.set(key, entry.t);
-        this.memory.set(key, entry);
-      } else if (entry) {
-        expired.push(key);
-      }
-    }
-    if (expired.length) chrome.storage.local.remove(expired).catch(() => undefined);
+  private serial<T>(task: () => Promise<T>): Promise<T> {
+    const result = this.queue.then(task);
+    this.queue = result.then(() => {}, () => {});
     return result;
   }
 
-  async setMany(entries: Array<{ key: string; translated: string }>, ttlMs: number): Promise<void> {
-    if (!entries.length) return;
-    const now = Date.now();
-    const payload: Record<string, StoredEntry> = {};
-    for (const entry of entries) {
-      const stored: StoredEntry = { t: entry.translated, c: now };
-      this.memory.set(entry.key, stored);
-      payload[entry.key] = stored;
+  private async remove(keys: string[]): Promise<void> {
+    for (let i = 0; i < keys.length; i += READ_CHUNK) {
+      const chunk = keys.slice(i, i + READ_CHUNK);
+      await chrome.storage.local.remove(chunk);
+      for (const key of chunk) this.memory.delete(key);
     }
-    const keys = Object.keys(payload);
-    for (let i = 0; i < keys.length; i += CACHE_WRITE_CHUNK) {
-      const chunk: Record<string, StoredEntry> = {};
-      for (const key of keys.slice(i, i + CACHE_WRITE_CHUNK)) chunk[key] = payload[key];
-      await chrome.storage.local.set(chunk).catch(() => undefined);
-    }
-    this.scheduleSweep(ttlMs);
+  }
+
+  getMany(keys: string[], ttlMs: number): Promise<Map<string, string>> {
+    const result = new Map<string, string>();
+    return this.serial(async () => {
+      const now = Date.now();
+      const missing: string[] = [];
+      for (const key of new Set(keys.filter(isCacheKey))) {
+        const mem = this.memory.get(key);
+        if (fresh(mem, now, ttlMs)) result.set(key, mem.t);
+        else {
+          this.memory.delete(key);
+          missing.push(key);
+        }
+      }
+      const expired: string[] = [];
+      for (let i = 0; i < missing.length; i += READ_CHUNK) {
+        const chunk = missing.slice(i, i + READ_CHUNK);
+        const stored = await chrome.storage.local.get(chunk);
+        for (const key of chunk) {
+          const entry = stored[key];
+          if (fresh(entry, now, ttlMs)) {
+            result.set(key, entry.t);
+            this.memory.set(key, entry);
+          } else if (key in stored) expired.push(key);
+        }
+      }
+      await this.remove(expired);
+      return result;
+    }).catch(() => result);
+  }
+
+  setMany(entries: Array<{ key: string; translated: string }>, ttlMs: number, epoch = this.epoch): Promise<void> {
+    return this.serial(async () => {
+      if (this.epoch !== epoch || !entries.length) return;
+      const now = Date.now();
+      for (let i = 0; i < entries.length; i += CACHE_WRITE_CHUNK) {
+        if (this.epoch !== epoch) return;
+        const chunk: Record<string, StoredEntry> = {};
+        for (const { key, translated } of entries.slice(i, i + CACHE_WRITE_CHUNK)) {
+          if (isCacheKey(key) && translated) chunk[key] = { t: translated, c: now };
+        }
+        if (!Object.keys(chunk).length) continue;
+        await chrome.storage.local.set(chunk);
+        for (const [key, value] of Object.entries(chunk)) this.memory.set(key, value);
+      }
+      if (this.epoch === epoch) this.scheduleSweep(ttlMs);
+    }).catch(() => { /* Cache failure must not discard a successful translation. */ });
   }
 
   scheduleSweep(ttlMs: number): void {
@@ -85,55 +118,48 @@ export class PersistentCache {
     if (this.sweepTimer) return;
     this.sweepTimer = setTimeout(() => {
       this.sweepTimer = null;
-      void this.sweep(this.pendingSweepTtl);
+      void this.sweep(this.pendingSweepTtl).catch(() => {});
     }, 5000);
   }
 
-  async sweep(ttlMs: number): Promise<void> {
-    if (this.sweeping) return;
-    this.sweeping = true;
-    try {
-      const all = await chrome.storage.local.get(null).catch(() => ({}) as Record<string, unknown>);
+  sweep(ttlMs: number): Promise<void> {
+    return this.serial(async () => {
+      const keys = await cacheKeys();
       const now = Date.now();
       const live: Array<{ key: string; c: number }> = [];
       const expired: string[] = [];
-      for (const [key, value] of Object.entries(all)) {
-        if (!key.startsWith(CACHE_PREFIX)) continue;
-        const entry = value as StoredEntry | undefined;
-        if (!entry || typeof entry.t !== "string" || typeof entry.c !== "number") {
-          expired.push(key);
-        } else if (now - entry.c >= ttlMs) {
-          expired.push(key);
-        } else {
-          live.push({ key, c: entry.c });
+      for (let i = 0; i < keys.length; i += READ_CHUNK) {
+        const chunk = keys.slice(i, i + READ_CHUNK);
+        const rows = await chrome.storage.local.get(chunk);
+        for (const key of chunk) {
+          const entry = rows[key];
+          if (fresh(entry, now, ttlMs)) live.push({ key, c: entry.c });
+          else expired.push(key);
         }
       }
       if (live.length > this.maxEntries) {
         live.sort((a, b) => a.c - b.c);
-        for (let i = 0; i < live.length - this.maxEntries; i += 1) expired.push(live[i].key);
+        for (let i = 0; i < live.length - this.maxEntries; i++) expired.push(live[i].key);
       }
-      if (expired.length) await chrome.storage.local.remove(expired).catch(() => undefined);
-    } finally {
-      this.sweeping = false;
-    }
+      await this.remove(expired);
+    });
   }
 
-  async stats(): Promise<CacheStats> {
-    const all = await chrome.storage.local.get(null).catch(() => ({}) as Record<string, unknown>);
-    let count = 0;
-    let bytes = 0;
-    for (const [key, value] of Object.entries(all)) {
-      if (!key.startsWith(CACHE_PREFIX)) continue;
-      count += 1;
-      bytes += key.length + JSON.stringify(value).length;
-    }
-    return { count, bytes };
+  stats(): Promise<CacheStats> {
+    return this.serial(async () => {
+      const keys = await cacheKeys();
+      const bytes = keys.length ? await chrome.storage.local.getBytesInUse(keys) : 0;
+      return { count: keys.length, bytes };
+    });
   }
 
-  async clear(): Promise<void> {
-    const all = await chrome.storage.local.get(null).catch(() => ({}) as Record<string, unknown>);
-    const keys = Object.keys(all).filter((key) => key.startsWith(CACHE_PREFIX));
-    if (keys.length) await chrome.storage.local.remove(keys).catch(() => undefined);
-    this.memory.clear();
+  clear(): Promise<void> {
+    this.epoch++;
+    if (this.sweepTimer) clearTimeout(this.sweepTimer);
+    this.sweepTimer = null;
+    return this.serial(async () => {
+      this.memory.clear();
+      await this.remove(await cacheKeys());
+    });
   }
 }

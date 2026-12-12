@@ -717,5 +717,8 @@
   },
   "errMissingItems": {
     "message": "模型漏译了这一段，可在扩展弹窗里重试失败段落。"
+  },
+  "cacheClearFailed": {
+    "message": "未能清空译文缓存，请重试。"
   }
 }

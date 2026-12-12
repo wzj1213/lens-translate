@@ -1,6 +1,7 @@
+import { containsContact } from "@shared/privacy";
 import { splitPassage } from "@shared/passage";
 import { packBatches } from "@shared/batch";
-import { createCacheKey } from "@shared/cacheKey";
+import { cacheKeyFor } from "@shared/cacheKey";
 import { t } from "@shared/i18n";
 import { getRetryDelayMs, isRetryable, type ApiErrorLike } from "@shared/retry";
 import { loadSettings, publicSettings } from "@shared/settings";
@@ -14,6 +15,7 @@ import { requestDocumentGuide, requestTranslation, type DocumentGuide } from "@f
 const DAY_MS = 24 * 60 * 60 * 1000;
 const MAX_ATTEMPTS = 3;
 const documentGuides = new Map<string, DocumentGuide>();
+export function clearDocumentGuides(): void { documentGuides.clear(); }
 /** Size of the carved first batch — small so the first visible paragraphs paint fast. */
 const FIRST_PAINT_ITEMS = 3;
 
@@ -45,6 +47,7 @@ interface Job {
 export class TranslationSession {
   readonly id = createId("session");
   private settings: Settings | null = null;
+  private readonly cacheEpoch: number;
   private cancelled = false;
   private finished = false;
   private total = 0;
@@ -76,6 +79,7 @@ export class TranslationSession {
     private readonly cache: PersistentCache,
   ) {
     this.context = pageContextOf(port);
+    this.cacheEpoch = cache.generation;
   }
 
   async start(rawSegments: Segment[], sample = ""): Promise<void> {
@@ -89,8 +93,10 @@ export class TranslationSession {
       try {
         const guide = documentGuides.get(key) ?? await requestDocumentGuide(excerpt, settings, controller.signal);
         if (this.cancelled) return;
-        if (documentGuides.size >= 16) documentGuides.delete(documentGuides.keys().next().value!);
-        documentGuides.set(key, guide);
+        if (this.cacheEpoch === this.cache.generation && (!settings.maskSensitive || !containsContact(key))) {
+          if (documentGuides.size >= 16) documentGuides.delete(documentGuides.keys().next().value!);
+          documentGuides.set(key, guide);
+        }
         this.context.topic = guide.topic;
         const preferred = new Set(parseGlossary(settings.glossary).map(term => term.from.toLowerCase()));
         const generated = parseGlossary(guide.glossary).filter(term => !preferred.has(term.from.toLowerCase()));
@@ -186,10 +192,7 @@ export class TranslationSession {
       context: JSON.stringify(this.context),
     };
 
-    // Normalize once, then hash all cache keys in parallel. This was a serial
-    // `await createCacheKey` per segment — a measurable stall before the first
-    // request could even be queued on large pages (hundreds of SHA-256 + await
-    // hops). crypto.subtle.digest is async, so Promise.all overlaps them.
+    // Parse settings once and hash each distinct passage at most once.
     const normalized = segments.flatMap(segment => {
       const text = normalizeText(segment.text);
       const pieces = splitPassage(text, Math.min(4000, settings.batchMaxChars));
@@ -201,7 +204,15 @@ export class TranslationSession {
         return { id, text };
       });
     });
-    const keys = await Promise.all(normalized.map((segment) => createCacheKey(keyInput, segment.text)));
+    const keyOf = cacheKeyFor(keyInput);
+    const digest = new Map<string, Promise<string>>();
+    const keys = await Promise.all(normalized.map(({ text }) => {
+      // In-flight deduplication is still useful with caching disabled. Avoid
+      // hashing or persisting restored phone numbers and addresses.
+      if (!settings.cacheEnabled || (settings.maskSensitive && containsContact(text))) return "volatile:" + text;
+      if (!digest.has(text)) digest.set(text, keyOf(text));
+      return digest.get(text)!;
+    }));
     if (this.cancelled) return;
 
     const byKey = new Map<string, PendingItem>();
@@ -226,7 +237,7 @@ export class TranslationSession {
     let cached = new Map<string, string>();
     if (settings.cacheEnabled) {
       cached = await this.cache.getMany(
-        uniqueItems.map((item) => item.cacheKey),
+        uniqueItems.map(item => item.cacheKey).filter(key => !key.startsWith("volatile:")),
         settings.cacheTtlDays * DAY_MS,
       );
     }
@@ -313,7 +324,10 @@ export class TranslationSession {
         if (!item || done.has(row.id)) continue;
         done.add(row.id);
         out.push(...fanout(item, row.translated));
-        cacheWrites.push({ key: item.cacheKey, translated: row.translated });
+        if (settings.cacheEnabled && !item.cacheKey.startsWith("volatile:") &&
+            (!settings.maskSensitive || !containsContact(row.translated))) {
+          cacheWrites.push({ key: item.cacheKey, translated: row.translated });
+        }
         // Released here rather than in `finally`: fanoutIds are read now, so a
         // later wave must not attach ids to an item that has already fanned out.
         if (this.inflight.get(item.cacheKey) === item) this.inflight.delete(item.cacheKey);
@@ -375,7 +389,7 @@ export class TranslationSession {
       // Flush here, not in the success branch: a stream that broke half way
       // still produced real translations, and they should not be re-paid for.
       if (settings.cacheEnabled && cacheWrites.length) {
-        void this.cache.setMany(cacheWrites, settings.cacheTtlDays * DAY_MS);
+        void this.cache.setMany(cacheWrites, settings.cacheTtlDays * DAY_MS, this.cacheEpoch);
       }
       if (!requeued) {
         for (const item of job.items) {

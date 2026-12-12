@@ -158,9 +158,18 @@ async function refreshCacheStats(): Promise<void> {
 }
 
 async function onClearCache(): Promise<void> {
-  await sendToRuntime({ type: "CLEAR_CACHE" });
-  setStatus(t("cacheCleared"), "success");
-  void refreshCacheStats();
+  const button = document.getElementById("clearCache") as HTMLButtonElement;
+  button.disabled = true;
+  try {
+    const response = await sendToRuntime<{ ok: boolean }>({ type: "CLEAR_CACHE" });
+    if (!response?.ok) throw new Error();
+    setStatus(t("cacheCleared"), "success");
+  } catch {
+    setStatus(t("cacheClearFailed"), "error");
+  } finally {
+    button.disabled = false;
+    void refreshCacheStats();
+  }
 }
 
 // --- Per-site rules ---

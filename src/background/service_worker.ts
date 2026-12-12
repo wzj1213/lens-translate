@@ -1,3 +1,4 @@
+import { containsContact } from "@shared/privacy";
 import { translatePassage } from "@shared/passage";
 import { openImage } from "./imageMenu";
 import { createCacheKey } from "@shared/cacheKey";
@@ -16,7 +17,7 @@ import type {
 import { normalizeText, toUserMessage } from "@shared/util";
 import { sanitizeSecrets } from "@features/translate/background/apiError";
 import { PersistentCache } from "@features/translate/background/persistentCache";
-import { pageContextOf, TranslationSession } from "@features/translate/background/sessionManager";
+import { clearDocumentGuides, pageContextOf, TranslationSession } from "@features/translate/background/sessionManager";
 import { requestTranslation, requestTranslationStream } from "@features/translate/background/translator";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -117,6 +118,7 @@ chrome.runtime.onMessage.addListener((message: RuntimeRequest, sender, sendRespo
     return true;
   }
   if (message?.type === "CLEAR_CACHE") {
+    clearDocumentGuides();
     cache.clear()
       .then(() => sendResponse({ ok: true }))
       .catch((error) => sendResponse({ ok: false, error: toUserMessage(error) }));
@@ -208,6 +210,7 @@ async function runSelection(
   };
   try {
     const settings = await loadSettings();
+    const epoch = cache.generation;
     const text = String(request.text ?? "").replace(/\r\n?/g, "\n").trim();
     if (request.targetLang) settings.targetLang = String(request.targetLang).slice(0, 80);
     if (request.sentence) context = { ...context, sentence: normalizeText(String(request.sentence)).slice(0, 650) };
@@ -224,9 +227,10 @@ async function runSelection(
       context: JSON.stringify({ ...context, task: "text" }),
       multiline: true,
     };
-    const cacheKey = await createCacheKey(keyInput, text);
+    const cacheable = settings.cacheEnabled && !(settings.maskSensitive && containsContact(text + "\n" + (context.sentence ?? "")));
+    const cacheKey = cacheable ? await createCacheKey(keyInput, text) : "";
 
-    if (settings.cacheEnabled) {
+    if (cacheKey) {
       const cached = await cache.getMany([cacheKey], settings.cacheTtlDays * DAY_MS);
       const hit = cached.get(cacheKey);
       if (hit) {
@@ -240,8 +244,8 @@ async function runSelection(
       part => requestTranslationStream(part, settings, signal, delta, context), signal, delta);
     if (!translated) throw new Error(t("toastFailed"));
 
-    if (settings.cacheEnabled) {
-      void cache.setMany([{ key: cacheKey, translated }], settings.cacheTtlDays * DAY_MS);
+    if (cacheKey && !signal.aborted && (!settings.maskSensitive || !containsContact(translated))) {
+      void cache.setMany([{ key: cacheKey, translated }], settings.cacheTtlDays * DAY_MS, epoch);
     }
     send({ type: "DONE", translated, fromCache: false });
   } catch (error) {

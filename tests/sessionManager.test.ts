@@ -93,3 +93,16 @@ it("does not paint a partial paragraph or leak chunk IDs on a failing request", 
   expect(messages.filter(m => m.type === "TRANSLATION_RESULT")).toEqual([]);
   expect(messages.flatMap(m => m.type === "TRANSLATION_ERROR" ? m.ids : [])).toEqual(["article"]);
 });
+
+it("keeps restored contact details out of persistent cache when masking is on", async () => {
+  const { session, messages, settings } = setup(reply);
+  settings.cacheEnabled = true;
+  const write = vi.spyOn(PersistentCache.prototype, "setMany").mockResolvedValue(undefined);
+  try {
+    await session.start([{ id: "contact", text: "Reach me at jane@example.com" }, items[0]]);
+    await vi.waitFor(() => expect(messages.at(-1)).toEqual({ type: "SESSION_COMPLETE", total: 2, completed: 2, failed: 0 }));
+    const results = messages.flatMap(m => m.type === "TRANSLATION_RESULT" ? m.items : []);
+    expect(results.find(r => r.id === "contact")?.translated).toContain("jane@example.com");
+    expect(write.mock.calls.flatMap(([rows]) => rows.map(r => r.translated))).toEqual(["OK First example."]);
+  } finally { vi.restoreAllMocks(); }
+});

@@ -717,5 +717,8 @@
   },
   "errMissingItems": {
     "message": "The model skipped this passage. Retry the missing translations from the popup."
+  },
+  "cacheClearFailed": {
+    "message": "Couldn’t clear the translation cache. Try again."
   }
 }
