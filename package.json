@@ -1,7 +1,10 @@
 {
   "name": "lens-translate",
-  "version": "1.1.0",
-  "description": "A Chrome extension for bilingual page and selection translation.",
+  "version": "1.2.0",
+  "description": "Bilingual reading, draft translation, captions and a local PDF and image reader for Chrome.",
+  "engines": {
+    "node": ">=22.13.0"
+  },
   "private": true,
   "type": "module",
   "scripts": {
