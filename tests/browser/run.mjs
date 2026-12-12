@@ -1,12 +1,12 @@
 import assert from "node:assert/strict";
 import { options, popup } from "./settings.mjs";
-import { captions, reader } from "./media.mjs";
+import { captions, images, reader } from "./media.mjs";
 import { launch } from "./fixtures.mjs";
 import { components, contrast, dynamic, floating, longPage, navigation, recovery, writing } from "./reading.mjs";
 
 const fixture = await launch();
 try {
-  for (const check of [longPage, recovery, dynamic, navigation, contrast, components, writing, floating, options, popup, captions, reader]) {
+  for (const check of [longPage, recovery, dynamic, navigation, contrast, components, writing, floating, options, popup, captions, images, reader]) {
     await fixture.reset();
     console.log("Running", check.name);
     await check(fixture);

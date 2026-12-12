@@ -49,6 +49,29 @@ export async function captions({ browser, command, requests }) {
   assert.equal((await command(page, "GET_STATUS")).captions, false);
 }
 
+export async function images({ browser, base, requests, set }) {
+  await set({ reviewOcr: true });
+  const tabs = await Promise.all([browser.newPage(), browser.newPage()]);
+  await Promise.all(tabs.map(page => page.goto(base + "/reader.html?mode=image&tab=42")));
+  await tabs[0].evaluate(async () => {
+    const canvas = document.createElement("canvas");
+    canvas.width = 960;
+    canvas.height = 300;
+    const ctx = canvas.getContext("2d");
+    ctx.fillStyle = "#fff";
+    ctx.fillRect(0, 0, 960, 300);
+    ctx.fillStyle = "#111";
+    ctx.font = "64px sans-serif";
+    ctx.fillText("Look west after sunset.", 40, 140);
+    await chrome.storage.session.set({ "lensImage:42": { id: "menu", url: canvas.toDataURL() } });
+  });
+  const visible = async () => (await Promise.all(tabs.map(page => page.isVisible("#workspace")))).filter(Boolean).length;
+  await until(async () => (await Promise.all(tabs.map(page => page.inputValue("#source")))).some(text => /sunset/i.test(text)), 30000);
+  assert.equal(await visible(), 1, "only one reader may claim the image");
+  assert.deepEqual(await tabs[0].evaluate(() => chrome.storage.session.get("lensImage:42")), {});
+  assert.equal(requests.length, 0);
+}
+
 export async function reader({ browser, base, requests, set }) {
   const page = await browser.newPage();
   let ocrWorkers = 0;
