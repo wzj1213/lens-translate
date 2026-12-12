@@ -40,6 +40,10 @@ export async function options({ browser, base, get, origin, requests, set }) {
     await page.locator('[data-target="' + name + '"]').click();
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), name);
   }
+  assert.match(await page.locator("#helpGuide").getAttribute("href"), /\/README(\.en)?\.md$/);
+  await page.click('[data-jump="access"]');
+  assert.ok(await page.locator("#engine").isVisible());
+  assert.ok(await page.locator('[data-target="access"]').evaluate(node => document.activeElement === node));
   await page.click('[data-target="data"]');
   await page.setInputFiles("#importFile", { name: "settings.json", mimeType: "application/json",
     buffer: Buffer.from(JSON.stringify({ engine: "chrome", endpoint: "https://example.org", apiKey: "dummy-value" })) });

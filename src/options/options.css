@@ -179,49 +179,30 @@ body {
   color: var(--muted);
 }
 
-/* ---- Help (collapsible; the .help card has no h2, so it manages its own padding) ---- */
-.help { padding: 0; }
-.help > summary {
-  list-style: none;
-  padding: 16px 24px;
-  font-size: 13px;
-  font-weight: 600;
-  letter-spacing: -0.005em;
+.help {
   color: var(--fg-2);
-  cursor: pointer;
-  transition: color .14s var(--ease);
-}
-.help > summary:hover { color: var(--fg); }
-.help > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: var(--r-sm); }
-.help > summary::-webkit-details-marker { display: none; }
-.help > summary::before {
-  content: "›";
-  display: inline-block;
-  margin-right: 10px;
-  color: var(--muted);
-  transition: transform .15s var(--ease);
-}
-.help[open] > summary::before { transform: rotate(90deg); }
-.help-body {
-  padding: 0 24px 20px;
-  font-size: 13px;
+  font-size: 14px;
   line-height: 1.65;
-  color: var(--fg-2);
+  overflow-wrap: anywhere;
 }
-.help-body h3 {
-  margin: 12px 0 6px;
-  font-size: 11px;
-  font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
-  color: var(--muted);
+.help-header, .help-links { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.help-header { justify-content: space-between; margin-bottom: 16px; }
+.help-header h2 { margin: 0; }
+.help-header a { color: var(--accent); font-size: 13px; text-underline-offset: 3px; }
+.help h3 { margin: 0 0 6px; font-size: 16px; color: var(--fg); }
+.help p { margin: 0 0 10px; }
+.help p:last-child { margin: 0; }
+.help-links { margin: 12px 0 22px; }
+.help ul { margin: 0 0 16px; padding-left: 20px; }
+.help li { margin-bottom: 7px; }
+.help li::marker { color: var(--accent); }
+.help .help-shortcuts {
+  background: var(--srf-2);
+  padding: 12px 14px;
+  border-radius: var(--r-sm);
+  margin-bottom: 20px;
+  font-size: 13px;
 }
-.help-body ol,
-.help-body ul {
-  margin: 0 0 12px;
-  padding-left: 20px;
-}
-.help-body li { margin-bottom: 5px; }
 
 /* ---- Field grid ---- */
 .grid {
@@ -415,7 +396,7 @@ textarea:focus {
 /* ---- Reduced motion ---- */
 @media (prefers-reduced-motion: reduce) {
   * { transition: none !important; }
-  .btn:active, .help[open] > summary::before { transform: none; }
+  .btn:active { transform: none; }
 }
 /* ============================================================================
    分区布局：左侧导航 + 右侧面板

@@ -452,40 +452,40 @@
     "message": "How to use"
   },
   "helpStepsTitle": {
-    "message": "Getting started"
+    "message": "Translate your first page"
   },
   "helpStep1": {
-    "message": "On desktop Chrome 138 or later, open an HTTPS page, click Translate this page and approve a language pack if prompted."
+    "message": "In desktop Chrome 138 or later, open an HTTPS article. Choose a reading language in Lens, then click Translate this page. Approve the language pack if prompted."
   },
   "helpStep2": {
-    "message": "For a cloud or local model, choose a provider under Connection, enter its details, test the connection and save."
+    "message": "For a local or cloud model, open Access and set Active engine to Configured model. Choose a preset, fill in any required key, then load or type the model ID. Test the connection and save settings."
   },
   "helpStep3": {
-    "message": "Select a word to see its meaning in the surrounding sentence. The browser engine translates the word and sentence separately."
+    "message": "Select a word to translate it in context. Chrome translates the word and sentence separately. A model can explain the meaning when sentence context is enabled."
   },
   "helpStep4": {
     "message": "Point at a paragraph and tap Alt or Option to translate just that paragraph. Tap again to remove the translation."
   },
   "helpStep5": {
-    "message": "Set separate reading and writing languages under Translate. Turn on auto-translation from the popup for sites you visit often."
+    "message": "Switch between Bilingual and Translation only in the popup. Show original removes the translations and pauses automatic translation on this page."
   },
   "helpTipsTitle": {
-    "message": "Tips"
+    "message": "Reading and writing"
   },
   "helpTipSites": {
-    "message": "To translate new paragraphs as you scroll on a site, open the extension popup and turn on Auto-translate for the displayed domain."
+    "message": "Enable Auto-translate in the popup for sites you visit often. Manage domain rules and selection toolbar exceptions under Sites."
   },
   "helpTipGlossary": {
-    "message": "Under Translate, add one glossary entry per line, for example cache=缓存."
+    "message": "Under Translate, add terms such as cache=缓存, one per line. The model receives matching entries."
   },
   "helpTipCache": {
-    "message": "Open the Cache section under Translate to check usage or clear saved translations."
+    "message": "You can clear saved translations under Translate → Cache."
   },
   "helpShortcuts": {
-    "message": "Shortcuts: Alt+T translate/restore page · Alt+S translate selection. Assign the rest at chrome://extensions/shortcuts."
+    "message": "Alt+T toggles page translation. Alt+S translates a selection. Use Option on Mac. Customize shortcuts at chrome://extensions/shortcuts."
   },
   "setupHint": {
-    "message": "Chrome translates on your device. Try Test connection to check support. When prompted, download the language pack. To use a local server or a cloud provider, switch to Configured model above."
+    "message": "Chrome translates on this device without an API key. Choose Test connection to check your language pair. When prompted, download the language pack. To use Ollama or a cloud service, select Configured model above."
   },
   "popupNeedSetup": {
     "message": "Using Chrome on-device translation. Choose a model in Settings for more languages."
@@ -606,7 +606,7 @@
     "message": "Open file"
   },
   "readerStart": {
-    "message": "Click to open a file or paste a screenshot. Pasted text is recognized locally for review."
+    "message": "Click to open a file or paste a screenshot. Review the recognized text before translating a pasted screenshot."
   },
   "readerPrev": {
     "message": "Previous page"
@@ -686,7 +686,7 @@
     "message": "Generate a shared glossary for long pages (one extra model request)"
   },
   "helpMedia": {
-    "message": "On YouTube, enable CC and choose Bilingual captions in the popup. Find PDFs in PDF & image reader and use the context menu on images."
+    "message": "Turn on CC in YouTube, then enable bilingual captions in the Lens popup."
   },
   "helpWriting": {
     "message": "Right-click an editable field to translate a draft. Start it with /ja and a space for Japanese. Esc restores the last replacement in that field."
@@ -983,5 +983,26 @@
   },
   "badgeTranslation": {
     "message": "1"
+  },
+  "helpReader": {
+    "message": "Open PDF & image reader in the popup. Select a passage or scan the page. Paste a screenshot to review its text before translating with Ctrl/⌘ + Enter."
+  },
+  "helpProblems": {
+    "message": "If a translation is missing"
+  },
+  "helpRetry": {
+    "message": "Refresh tabs that were already open during installation. Check your target language. For a model error, test the connection under Access, then retry failed passages in the popup."
+  },
+  "helpAccess": {
+    "message": "Set up an engine"
+  },
+  "helpTranslate": {
+    "message": "Reading preferences"
+  },
+  "helpSites": {
+    "message": "Manage sites"
+  },
+  "helpOpenGuide": {
+    "message": "Illustrated guide ↗"
   }
 }

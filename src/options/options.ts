@@ -26,6 +26,10 @@ document.addEventListener("DOMContentLoaded", init);
 async function init(): Promise<void> {
   applyI18n();
   document.documentElement.lang = chrome.i18n.getUILanguage?.() || "en";
+  if (document.documentElement.lang.toLowerCase().startsWith("zh")) {
+    const guide = document.getElementById("helpGuide") as HTMLAnchorElement;
+    guide.href = guide.href.replace("README.en.md", "README.md");
+  }
   populateProviders();
   populateDatalist("langList", TARGET_LANGUAGES);
 
@@ -432,6 +436,13 @@ function setupNav(): void {
       if (window.scrollY > 0) window.scrollTo(0, 0);
     });
   }
+  document.querySelectorAll<HTMLButtonElement>("[data-jump]").forEach(button => {
+    button.addEventListener("click", () => {
+      const target = items.find(item => item.dataset.target === button.dataset.jump);
+      target?.click();
+      target?.focus();
+    });
+  });
   let initial = "";
   try {
     initial = sessionStorage.getItem(NAV_KEY) ?? "";

@@ -452,40 +452,40 @@
     "message": "使用说明"
   },
   "helpStepsTitle": {
-    "message": "快速上手"
+    "message": "翻译第一篇网页"
   },
   "helpStep1": {
-    "message": "使用桌面 Chrome 138 或更高版本，在 HTTPS 网页点击「翻译本页」。首次使用某个语言对时，按提示下载语言包。"
+    "message": "在桌面 Chrome 138 或更高版本打开一篇 HTTPS 外语文章。点 Lens 图标，选好阅读目标语言，点「翻译当前页面」。首次使用时按提示下载语言包。"
   },
   "helpStep2": {
-    "message": "使用云端或本地模型时，请在「接入」中选服务、填接口，测试连接后保存。"
+    "message": "要用本地或云端模型，进入「接入」，把「当前使用」改为「配置的模型」。选择服务预设，按需填写密钥，读取或输入模型 ID。点「测试连接」，看到译文再点「保存配置」。"
   },
   "helpStep3": {
-    "message": "选中词语可以结合原句查看含义。内置引擎会分别翻译选词和原句。"
+    "message": "选中单词后点「翻译选中文本」。Chrome 会分开翻译选词和原句。开启原句上下文时，模型可以结合语境解释词意。"
   },
   "helpStep4": {
     "message": "把鼠标移到段落上，轻按 Alt（Mac 用 Option）翻译此段，再按一次收起。"
   },
   "helpStep5": {
-    "message": "在「翻译」中分别设置阅读和写作语言。常用网站可以从扩展弹窗开启自动翻译。"
+    "message": "在弹窗切换「双语对照」或「仅显示译文」。点「显示原文」会移除译文，并在本页暂停自动翻译。"
   },
   "helpTipsTitle": {
-    "message": "小贴士"
+    "message": "阅读与写作"
   },
   "helpTipSites": {
-    "message": "要在某个网站边滚动边翻译，打开扩展弹窗，开启标有该域名的「自动翻译」。"
+    "message": "在常用网站打开弹窗，开启「自动翻译」。进入「站点」可以统一管理域名规则和划词工具条例外。"
   },
   "helpTipGlossary": {
-    "message": "在「翻译」的术语表中每行写一组词，例如 cache=缓存。"
+    "message": "使用模型时，可以在「翻译」的术语表里指定译法，每行一组，例如 cache=缓存。"
   },
   "helpTipCache": {
-    "message": "在「翻译」的「缓存」区可以查看用量或清空已保存的译文。"
+    "message": "可以在「翻译 → 缓存」清空已保存的译文。"
   },
   "helpShortcuts": {
-    "message": "快捷键：Alt+T 翻译/还原页面 · Alt+S 翻译选中。其余可在 chrome://extensions/shortcuts 设置。"
+    "message": "Alt+T 翻译或还原页面，Alt+S 翻译选中文字。Mac 使用 Option。可在 chrome://extensions/shortcuts 修改。"
   },
   "setupHint": {
-    "message": "Chrome 在本机翻译，无需 API Key。点击「测试连接」检查支持情况，首次使用时按提示下载语言包。要用 Ollama 或云端服务，请在上方切换到模型模式。"
+    "message": "Chrome 在本机翻译，无需 API Key。点「测试连接」检查语言对，按提示下载语言包。如需使用 Ollama 或云端服务，把上方「当前使用」改为「配置的模型」。"
   },
   "popupNeedSetup": {
     "message": "当前使用 Chrome 本机翻译。可在设置中配置模型，支持更多语言。"
@@ -686,7 +686,7 @@
     "message": "为长网页生成共用术语表（多一次模型请求）"
   },
   "helpMedia": {
-    "message": "在 YouTube 打开 CC，再从弹窗开启双语字幕。PDF 从弹窗阅读器打开，网页图片可用右键菜单识别。"
+    "message": "在 YouTube 播放器打开 CC，再从 Lens 弹窗开启双语字幕。"
   },
   "helpWriting": {
     "message": "右键点输入框即可翻译草稿。开头写 /ja 加空格可临时译成日语，按 Esc 恢复该输入框上一次的原稿。"
@@ -983,5 +983,26 @@
   },
   "badgeTranslation": {
     "message": "单"
+  },
+  "helpReader": {
+    "message": "在弹窗打开「PDF 与图片阅读器」。点选 PDF 段落或识别扫描页。直接粘贴截图时，先核对文字，再按 Ctrl/⌘ + Enter 翻译。"
+  },
+  "helpProblems": {
+    "message": "没有译文时"
+  },
+  "helpRetry": {
+    "message": "安装扩展后先刷新已打开的网页，核对目标语言。模型报错时，在「接入」测试连接并保存，再回到弹窗点「重试失败段落」。"
+  },
+  "helpAccess": {
+    "message": "配置翻译引擎"
+  },
+  "helpTranslate": {
+    "message": "调整阅读偏好"
+  },
+  "helpSites": {
+    "message": "管理站点规则"
+  },
+  "helpOpenGuide": {
+    "message": "图文指南 ↗"
   }
 }
