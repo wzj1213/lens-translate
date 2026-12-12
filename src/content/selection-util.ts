@@ -26,10 +26,72 @@ export function isEditableSelection(): boolean {
   });
 }
 
+const STOP = "p,li,blockquote,td,th,figcaption,h1,h2,h3,h4,h5,h6,div,section,article,br,hr";
+const EXCLUDE = "[data-lens-ui],script,style,form,input,select,textarea,button,[hidden],[inert],[aria-hidden=true]," +
+  "[contenteditable],[translate=no],.notranslate,template,noscript,pre,svg,canvas,iframe,details:not([open])";
+
+function hidden(element: Element): boolean {
+  if (element.matches(EXCLUDE)) return true;
+  const style = getComputedStyle(element);
+  return style.display === "none" || style.visibility === "hidden" || style.visibility === "collapse" ||
+    style.contentVisibility === "hidden" || style.opacity === "0" || style.fontSize === "0px";
+}
+
+/** Walk out from the selection, without cloning a potentially huge container. */
+function nearbyText(block: Element, node: Node, offset: number, left: boolean): string {
+  const step = (from: Node): Node | null => {
+    for (let cur: Node | null = from; cur && cur !== block; cur = cur.parentNode) {
+      const next: Node | null = left ? cur.previousSibling : cur.nextSibling;
+      if (next) return next;
+    }
+    return null;
+  };
+  let text = "";
+  let next: Node | null;
+  if (node instanceof Text) {
+    text = left ? node.data.slice(Math.max(0, offset - 260), offset) : node.data.slice(offset, offset + 260);
+    next = step(node);
+  } else {
+    next = node.childNodes[left ? offset - 1 : offset] ?? step(node);
+  }
+  for (let i = 0; next && i < 80 && text.length < 260 && !/[.!?。！？\n]/.test(text); i++) {
+    if (next instanceof Element && !hidden(next)) {
+      if (next.matches(STOP)) break;
+      const child = left ? next.lastChild : next.firstChild;
+      if (child) { next = child; continue; }
+    } else if (next instanceof Text) {
+      text = left ? next.data.slice(-260) + text : text + next.data.slice(0, 260);
+    }
+    next = step(next);
+  }
+  return left ? text.slice(-260).split(/[.!?。！？\n]/).pop() ?? "" : text.slice(0, 260).split(/[.!?。！？\n]/)[0];
+}
+
+function context(range: Range, selected: string): string | undefined {
+  if (selected.includes("\n") || selected.length > 80 || selected.split(/\s+/).length > 6 || isEditableSelection()) return;
+  const element = (n: Node) => n instanceof Element ? n : n.parentElement;
+  const block = element(range.startContainer)?.closest(STOP);
+  if (!block || !block.contains(range.endContainer)) return;
+  const seen = new Set<Element>();
+  for (const node of [range.startContainer, range.endContainer]) {
+    for (let el = element(node); el && !seen.has(el); el = el.parentElement) {
+      if (hidden(el)) return;
+      seen.add(el);
+    }
+  }
+  const left = nearbyText(block, range.startContainer, range.startOffset, true);
+  const right = nearbyText(block, range.endContainer, range.endOffset, false);
+  // Range.toString() also includes CSS-hidden descendants. Only use the
+  // rendered selection, preserving the trailing space of a double click.
+  const sentence = normalizeText(left + selected + right);
+  return sentence === normalizeText(selected) ? undefined : sentence;
+}
+
 export function getSelectionInfo(): SelectionInfo | null {
   const selection = window.getSelection();
   if (!selection || selection.rangeCount === 0 || selection.isCollapsed) return null;
-  const text = selection.toString().replace(/\r\n?/g, "\n").trim();
+  const selected = selection.toString().replace(/\r\n?/g, "\n");
+  const text = selected.trim();
   if (text.length < 1 || text.length > 8000) return null;
   if (isOwnUi(selection.anchorNode) || isOwnUi(selection.focusNode)) return null;
 
@@ -37,28 +99,7 @@ export function getSelectionInfo(): SelectionInfo | null {
   const rects = [...range.getClientRects()].filter((r) => r.width > 0 && r.height > 0);
   const rect = (rects[rects.length - 1] ?? range.getBoundingClientRect()) as DOMRect;
   if (!rect || rect.width === 0 || rect.height === 0) return null;
-  let sentence: string | undefined;
-  const block = range.startContainer.parentElement?.closest("p,li,blockquote,td,figcaption,h1,h2,h3,div");
-  if (block && !text.includes("\n") && text.length <= 80 && text.split(/\s+/).length <= 6 &&
-      !isEditableSelection() && block.contains(range.endContainer)) {
-    const before = range.cloneRange();
-    before.selectNodeContents(block);
-    before.setEnd(range.startContainer, range.startOffset);
-    const after = range.cloneRange();
-    after.selectNodeContents(block);
-    after.setStart(range.endContainer, range.endOffset);
-    // Exclude injected translations, hidden data and editors from contextual prompts.
-    const prose = (piece: Range) => {
-      const fragment = piece.cloneContents();
-      fragment.querySelectorAll("[data-lens-ui],script,style,form,input,textarea,[hidden],[aria-hidden=true],[contenteditable]").forEach(node => node.remove());
-      return fragment.textContent ?? "";
-    };
-    const left = prose(before).slice(-260).split(/[.!?。！？\n]/).pop() ?? "";
-    const right = prose(after).slice(0, 260).split(/[.!?。！？\n]/)[0];
-    sentence = normalizeText(left + range.toString() + right);
-    if (sentence === normalizeText(text)) sentence = undefined;
-  }
-  return { text, rect, sentence };
+  return { text, rect, sentence: context(range, selected) };
 }
 
 export function clamp(value: number, min: number, max: number): number {

@@ -127,3 +127,27 @@ it("does not send surrounding draft text for manual selections in editors", () =
   expect(getSelectionInfo()?.text).toBe("draft");
   expect(getSelectionInfo()?.sentence).toBeUndefined();
 });
+
+it("skips CSS-hidden and excluded nested nodes, honors line breaks and does not clone the document", () => {
+  document.body.innerHTML = '<style>.hidden{display:none}</style><p>Unrelated<br>Along the ' +
+    '<i class="hidden"><em>password</em></i><span style="opacity:0">email</span><strong>river </strong>' +
+    '<b>bank</b><span translate="no">secret</span> the <em>grass</em> grows<br>Unrelated</p>';
+  select("b");
+  const clone = vi.spyOn(Range.prototype, "cloneContents");
+  try {
+    expect(getSelectionInfo()?.sentence).toBe("Along the river bank the grass grows");
+    expect(clone).not.toHaveBeenCalled();
+  } finally { clone.mockRestore(); }
+});
+
+it("bounds the context around a word even if adjacent text nodes are very large", () => {
+  document.body.innerHTML = "<p>" + "a".repeat(40000) + "<b>bank</b>" + "b".repeat(40000) + "</p>";
+  select("b");
+  expect(getSelectionInfo()?.sentence).toBe("a".repeat(260) + "bank" + "b".repeat(260));
+});
+
+it("does not use context inside a form, even in a nested non-editable paragraph", () => {
+  document.body.innerHTML = "<form><p>Private <b>details</b> here</p></form>";
+  select("b");
+  expect(getSelectionInfo()?.sentence).toBeUndefined();
+});
