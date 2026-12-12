@@ -193,7 +193,7 @@
     "message": "Glossary (one term=translation per line)"
   },
   "hintGlossary": {
-    "message": "Optional. The model is asked to honor these term translations."
+    "message": "Only matching terms are sent with each model request. Up to 200 entries, one per line. Lines starting with # are ignored."
   },
   "labelDisplayMode": {
     "message": "Display mode"

@@ -32,8 +32,8 @@ describe("buildBatchMessages", () => {
     expect(user.items.map((i: { id: string }) => i.id)).toEqual(["s1", "s2"]);
   });
 
-  it("injects glossary terms when provided", () => {
-    const messages = buildBatchMessages([{ id: "a", text: "x" }], { targetLang: "English", glossary: "GPU=显卡" });
+  it("includes matching glossary terms", () => {
+    const messages = buildBatchMessages([{ id: "a", text: "One GPU is enough." }], { targetLang: "English", glossary: "GPU=显卡" });
     expect(messages[0].content).toContain("GPU => 显卡");
   });
 });
@@ -96,4 +96,23 @@ describe("page context", () => {
     expect(out).toContain("x".repeat(120));
     expect(out).not.toContain("x".repeat(121));
   });
+});
+
+it("only sends terms used by a batch, a draft or the selected sentence", () => {
+  const options = { targetLang: "English", glossary: "GPU=显卡\n東京=Tokyo\nkey=钥匙\nprivate=confidential\nCafé=咖啡" };
+  const batch = buildBatchMessages([{ id: "a", text: "GPU在東京" }, { id: "b", text: "the keyboard" }], options);
+  expect(batch[0].content).toContain("GPU => 显卡");
+  expect(batch[0].content).toContain("東京 => Tokyo");
+  expect(batch[0].content).not.toMatch(/confidential|钥匙/);
+  expect(buildSingleMessages("A cafe\u0301 is open", options)[0].content).toContain("咖啡");
+  const selection = buildSingleMessages("open", { ...options, context: { title: "", host: "", sentence: "The key opens it." } });
+  expect(selection[0].content).toContain("钥匙");
+  expect(selection[0].content).not.toMatch(/confidential|显卡|咖啡/);
+  expect(buildSingleMessages("new paragraph", options)[0].content).not.toContain("Use these term");
+});
+
+it("quotes titles as data even if the original contains quotation marks and line breaks", () => {
+  const title = 'Book "A"\\B\nChapter one';
+  const out = buildSingleMessages("Hello", { targetLang: "English", context: { title, host: "a.test" } });
+  expect(out[0].content).toContain(JSON.stringify(title));
 });

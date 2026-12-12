@@ -193,7 +193,7 @@
     "message": "术语表（每行 原文=译文）"
   },
   "hintGlossary": {
-    "message": "可选。模型会尽量遵循这些术语译法。"
+    "message": "每次只向模型发送匹配的术语。最多 200 条，每行一条，以 # 开头的行作为注释。"
   },
   "labelDisplayMode": {
     "message": "显示模式"
