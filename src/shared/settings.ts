@@ -13,6 +13,7 @@ import type {
   ThemeMode,
 } from "./types";
 import { clampFloat, clampInt } from "./util";
+import { normalizeHost } from "./siteRules";
 import { sanitizeSelectionToolbarRules } from "./selectionRules";
 
 const PROVIDERS: readonly ProviderId[] = [
@@ -85,7 +86,7 @@ function sanitizeSiteRules(rules: unknown): SiteRule[] {
   const out: SiteRule[] = [];
   const seen = new Set<string>();
   for (const rule of rules) {
-    const host = String((rule as { host?: unknown })?.host ?? "").trim().toLowerCase();
+    const host = normalizeHost((rule as { host?: unknown })?.host);
     const mode = (rule as { mode?: unknown })?.mode;
     if (!host || seen.has(host) || !RULE_MODES.includes(mode as SiteRuleMode)) continue;
     seen.add(host);

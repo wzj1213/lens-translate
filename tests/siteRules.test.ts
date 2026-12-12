@@ -96,3 +96,25 @@ describe("per-site auto-translate", () => {
     }
   });
 });
+
+describe("pasted site addresses", () => {
+  it.each([
+    ["https://NEWS.Example.:8080?article=7#summary", "news.example"],
+    ["//Example.test/path", "example.test"],
+    ["https://bücher.de/liste", "xn--bcher-kva.de"],
+    ["*.BÜCHER.de", "*.xn--bcher-kva.de"],
+    ["localhost:1234", "localhost"],
+    ["http://[0:0:0:0:0:0:0:1]:5000/hello", "[::1]"],
+  ])("normalizes %s to its browser hostname", (input, host) => expect(normalizeHost(input)).toBe(host));
+
+  it.each(["*", ".*.test", "a..b", "file:///foo", "ftp://a.b", "https://key@site.test/x", "no spaces", "bad:99999", "bad:", "a*b.net", "*.[::1]", "*.127.0.0.1", "/url", {}])(
+    "rejects malformed hosts, credentials and unsupported schemes", input => expect(normalizeHost(input)).toBe(""),
+  );
+
+  it("never allows a broad wildcard to override a more specific parent exclusion", () => {
+    const rules: SiteRule[] = [{ host: "*.example.test", mode: "always" }, { host: "private.example.test", mode: "never" }];
+    expect(matchPerSiteRule(rules, "inbox.private.example.test")).toBe("never");
+    expect(matchPerSiteRule(rules, "example.test")).toBe("always");
+    expect(matchPerSiteRule(rules, "notexample.test")).toBe(null);
+  });
+});

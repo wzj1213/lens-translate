@@ -1,17 +1,27 @@
 import type { Settings, SiteRule, SiteRuleMode } from "./types";
 
-/** Normalize a user-entered host pattern (strip scheme/path, leading www). */
-export function normalizeHost(input: string): string {
-  let host = String(input || "").trim().toLowerCase();
-  host = host.replace(/^[a-z]+:\/\//, "").replace(/\/.*$/, "").replace(/:\d+$/, "");
-  return host;
+/** Keep host rules independent of path, scheme and port, just like location.hostname. */
+export function normalizeHost(input: unknown): string {
+  if (typeof input !== "string") return "";
+  const raw = input.trim().replace(/^(?:https?:)?\/\//i, "");
+  const authority = raw.split(/[/?#]/, 1)[0];
+  if (!authority || /[\\@\s]/.test(authority) || authority.endsWith(":")) return "";
+  const wildcard = authority.startsWith("*.");
+  try {
+    const url = new URL("https://" + (wildcard ? authority.slice(2) : authority));
+    const host = url.hostname.replace(/\.$/, "");
+    if (!host || host.length > 253) return "";
+    if (host.startsWith("[") || /^\d+(\.\d+){3}$/.test(host)) return wildcard ? "" : host;
+    if (!host.split(".").every(label => /^[a-z0-9_](?:[a-z0-9_-]{0,61}[a-z0-9_])?$/.test(label))) return "";
+    return wildcard ? "*." + host : host;
+  } catch { return ""; }
 }
 
 /**
  * Match the most specific per-site rule for a hostname.
  *   - exact host                       (strongest)
- *   - "*.example.com" wildcard
- *   - parent domain "example.com" covering "sub.example.com"
+ *   - most specific domain suffix, wildcard first on a tie
+ * A wildcard also matches its base for compatibility with existing rules.
  * Returns the winning rule's mode, or null when nothing matches.
  */
 export function matchPerSiteRule(rules: SiteRule[], hostname: string): SiteRuleMode | null {
@@ -24,8 +34,10 @@ export function matchPerSiteRule(rules: SiteRule[], hostname: string): SiteRuleM
     if (!pattern) continue;
     const score = scoreMatch(pattern, host);
     if (score === 0) continue;
-    if (!best || score > best.score || (score === best.score && pattern.length > best.len)) {
-      best = { mode: rule.mode, score, len: pattern.length };
+    if (score === 3) return rule.mode;
+    const len = pattern.startsWith("*.") ? pattern.length - 2 : pattern.length;
+    if (!best || len > best.len || (len === best.len && score > best.score)) {
+      best = { mode: rule.mode, score, len };
     }
   }
   return best?.mode ?? null;
