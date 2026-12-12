@@ -726,5 +726,14 @@
   },
   "retryAction": {
     "message": "Retry"
+  },
+  "readerImageOnly": {
+    "message": "Choose an image file."
+  },
+  "readerBadType": {
+    "message": "Choose a PDF or an image file."
+  },
+  "readerEmptyFile": {
+    "message": "This file is empty. Choose another file."
   }
 }

@@ -1,3 +1,5 @@
+import { fetchFile, isPdf as isPdfFile, validateFile } from "./files";
+import { watchImages } from "./imageQueue";
 import type { PDFDocumentProxy } from "pdfjs-dist";
 import { applyI18n, t } from "@shared/i18n";
 import { translateText } from "@shared/translateText";
@@ -102,9 +104,11 @@ async function display(blob: Blob, isPdf: boolean, signal: AbortSignal): Promise
 file.onchange = () => {
   const selected = file.files?.[0]; file.value = "";
   if (!selected) return;
+  try { validateFile(selected, imageMode); }
+  catch (error) { status(String(error)); return; }
   const signal = resetDocument();
   status(t("readerLoading"));
-  void display(selected, selected.type === "application/pdf" || /\.pdf$/i.test(selected.name), signal)
+  void display(selected, isPdfFile(selected), signal)
     .catch(error => { if (!signal.aborted) status(String(error)); });
 };
 
@@ -112,57 +116,22 @@ async function openUrl(raw: string, isPdf: boolean): Promise<void> {
   const signal = resetDocument();
   status(t("readerLoading"));
   try {
-    const url = new URL(raw);
-    if ((!/^https?:$/.test(url.protocol) && !(url.protocol === "data:" && /^data:image\//i.test(raw))) || url.username || url.password) {
-      throw new Error(t("readerUseFile"));
-    }
-    const res = await fetch(url, { credentials: "omit", referrerPolicy: "no-referrer", signal });
-    if (!res.ok) throw new Error(t("readerUseFile") + " (HTTP " + res.status + ")");
-    const limit = (isPdf ? 100 : 24) * 1024 * 1024;
-    const reader = res.body?.getReader();
-    if (!reader) throw new Error(t("readerUseFile"));
-    let size = 0;
-    const chunks: ArrayBuffer[] = [];
-    for (;;) {
-      const { value, done } = await reader.read();
-      if (done) break;
-      size += value.byteLength;
-      if (size > limit) { await reader.cancel(); throw new Error(t("readerTooLarge")); }
-      chunks.push(new Uint8Array(value).buffer);
-    }
-    await display(new Blob(chunks, { type: res.headers.get("content-type") || "" }), isPdf, signal);
+    await display(await fetchFile(raw, isPdf, signal), isPdf, signal);
   } catch (error) { if (!signal.aborted) status(String(error)); }
 }
 
-let slot = "", lastJob = "", selectionEpoch = 0;
-interface ImageJob { id: string; url: string }
-function showJob(job?: ImageJob): void {
-  if (!job || job.id === lastJob) return;
-  lastJob = job.id;
-  if (job.url) void openUrl(job.url, false);
-  else { resetDocument(); status(t("readerUseFile")); }
-}
-
-async function watchImages(): Promise<void> {
-  const epoch = ++selectionEpoch;
-  const explicitTab = Number(mode.get("tab"));
-  const tabId = explicitTab || (await chrome.tabs.query({ active: true, currentWindow: true }))[0]?.id;
-  if (epoch !== selectionEpoch || !tabId) return;
-  const key = "lensImage:" + tabId;
-  if (key !== slot) { resetDocument(); lastJob = ""; status(t("imageStart")); }
-  slot = key;
-  const value = await chrome.storage.session.get(key);
-  if (epoch === selectionEpoch) showJob(value[key]);
-}
-
-if (mode.get("mode") === "image" || location.pathname.endsWith("/image.html")) {
+const imageMode = mode.get("mode") === "image" || location.pathname.endsWith("/image.html");
+if (imageMode) {
   el("title").textContent = document.title = t("imageTitle");
   file.accept = "image/*";
-  chrome.storage.onChanged.addListener((changes, area) => { if (area === "session" && changes[slot]) showJob(changes[slot].newValue); });
-  if (!mode.has("tab")) chrome.tabs.onActivated.addListener(() => { void watchImages(); });
-  void watchImages();
+  watchImages(Number(mode.get("tab")) || undefined,
+    () => { resetDocument(); status(t("imageStart")); },
+    url => { if (url) void openUrl(url, false); else { resetDocument(); status(t("readerUseFile")); } });
 } else {
   const remote = new URLSearchParams(location.hash.slice(1)).get("pdf");
-  if (remote) void openUrl(remote, true);
+  if (remote) {
+    history.replaceState(null, "", location.pathname);
+    void openUrl(remote, true);
+  }
 }
 window.addEventListener("pagehide", resetDocument);

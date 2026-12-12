@@ -726,5 +726,14 @@
   },
   "retryAction": {
     "message": "重试"
+  },
+  "readerImageOnly": {
+    "message": "请选择一张图片。"
+  },
+  "readerBadType": {
+    "message": "请选择 PDF 或图片文件。"
+  },
+  "readerEmptyFile": {
+    "message": "文件为空，请选择其他文件。"
   }
 }

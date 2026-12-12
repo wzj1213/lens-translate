@@ -2,7 +2,7 @@ import { bubblePosition, pageAction } from "./pageSettings";
 import { SETTINGS_KEY } from "@shared/constants";
 import { containsContact } from "@shared/privacy";
 import { translatePassage } from "@shared/passage";
-import { openImage } from "./imageMenu";
+import { claimImage, forgetImage, openImage } from "./imageMenu";
 import { createCacheKey } from "@shared/cacheKey";
 import { normalizeEndpoint, validateEndpointUrl } from "@shared/endpoint";
 import { t } from "@shared/i18n";
@@ -84,7 +84,7 @@ chrome.contextMenus.onClicked.addListener((info, tab) => {
   if (command) void dispatchToTab(tab.id, command);
 });
 
-chrome.tabs.onRemoved.addListener(id => { void chrome.storage.session.remove("lensImage:" + id); });
+chrome.tabs.onRemoved.addListener(id => { void forgetImage(id); });
 
 // --- Keyboard shortcuts ---
 
@@ -120,6 +120,10 @@ chrome.runtime.onMessage.addListener((message: RuntimeRequest, sender, sendRespo
   }
   // Cache controls and connection tests belong to extension pages only.
   if (!sender.url?.startsWith(chrome.runtime.getURL(""))) return false;
+  if (message?.type === "CLAIM_IMAGE") {
+    claimImage(message.key, message.id).then(ok => sendResponse({ ok })).catch(() => sendResponse({ ok: false }));
+    return true;
+  }
   if (message?.type === "TEST_CONNECTION") {
     testConnection(message.settings)
       .then((result) => sendResponse({ ok: true, result }))

@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from "vitest";
-import { openImage } from "../src/background/imageMenu";
+import { claimImage, openImage } from "../src/background/imageMenu";
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -28,4 +28,15 @@ it("falls back to the reader tab and uses captured pixels for blob images", asyn
   await openImage(click("blob:https://example.org/id"), tab);
   expect(create).toHaveBeenCalledWith({ url: expect.stringContaining("reader.html?mode=image&tab=42") });
   expect(set).toHaveBeenCalledWith({ "lensImage:42": { id: expect.any(String), url: "data:image/png;base64,AAAA" } });
+});
+
+it("claims each image once without consuming another tab's newer selection", async () => {
+  const storage: Record<string, unknown> = { "lensImage:42": { id: "latest", url: "data:image/png;base64,AAAA" }, other: { id: "latest" } };
+  vi.stubGlobal("chrome", { storage: { session: {
+    get: async () => ({ ...storage }), remove: async (key: string) => { delete storage[key]; },
+  } } });
+  expect(await claimImage("other", "latest")).toBe(false);
+  expect(await claimImage("lensImage:42", "old")).toBe(false);
+  expect(await Promise.all([claimImage("lensImage:42", "latest"), claimImage("lensImage:42", "latest")])).toEqual([true, false]);
+  expect(storage).toEqual({ other: { id: "latest" } });
 });
