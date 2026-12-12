@@ -19,6 +19,14 @@ export function clearDocumentGuides(): void { documentGuides.clear(); }
 /** Size of the carved first batch — small so the first visible paragraphs paint fast. */
 const FIRST_PAINT_ITEMS = 3;
 
+function serviceRejected(error: ApiErrorLike): boolean {
+  return [401, 402, 403, 404, 405].includes(error?.status ?? 0);
+}
+
+function throttled(error: ApiErrorLike): boolean {
+  return error?.status === 429 || (error?.status === 503 && Boolean(error.retryAfter));
+}
+
 interface Group {
   id: string;
   results: string[];
@@ -63,6 +71,7 @@ export class TranslationSession {
   private concurrency = 4;
   private consecutiveSuccesses = 0;
   private pumpScheduled = false;
+  private resumeAt = 0;
   private lastProgress = -1;
   private lastTotal = -1;
   /** Ingest calls are async; serialize them so jobs queue in submission order. */
@@ -101,8 +110,16 @@ export class TranslationSession {
         const preferred = new Set(parseGlossary(settings.glossary).map(term => term.from.toLowerCase()));
         const generated = parseGlossary(guide.glossary).filter(term => !preferred.has(term.from.toLowerCase()));
         settings.glossary += generated.map(term => "\n" + term.from + "=" + term.to).join("");
-      } catch { /* A failed analysis must not prevent ordinary translation. */ }
-      finally { this.controllers.delete(controller); }
+      } catch (reason) {
+        // A missing guide is optional. Authentication failures and a rate
+        // limit still apply to the same service used by the entire queue.
+        const error = reason as ApiErrorLike;
+        if (serviceRejected(error)) {
+          this.fatal(sanitizeSecrets(toUserMessage(reason), settings.apiKey), true);
+          return;
+        }
+        if (throttled(error)) this.resumeAt = Date.now() + getRetryDelayMs(error, 0);
+      } finally { this.controllers.delete(controller); }
     }
     if (this.cancelled) return;
     this.settings = settings;
@@ -287,8 +304,23 @@ export class TranslationSession {
     });
   }
 
+  private wakeup: ReturnType<typeof setTimeout> | null = null;
+
   private tick(): void {
-    if (this.cancelled || !this.settings) return;
+    if (this.cancelled || this.finished || !this.settings || !this.queue.length) return;
+    const wait = this.resumeAt - Date.now();
+    if (wait > 0) {
+      if (!this.wakeup) {
+        const timer = setTimeout(() => {
+          this.timers.delete(timer);
+          this.wakeup = null;
+          this.schedulePump();
+        }, wait);
+        this.timers.add(timer);
+        this.wakeup = timer;
+      }
+      return;
+    }
     const limit = Math.max(1, Math.min(this.concurrency, this.settings.maxConcurrency));
     while (this.active < limit && this.queue.length > 0) {
       const job = this.queue.shift()!;
@@ -370,8 +402,24 @@ export class TranslationSession {
         return;
       }
 
-      if (job.attempt < MAX_ATTEMPTS - 1 && (isRetryable(error as ApiErrorLike) || (done.size && !job.attempt))) {
-        const delay = getRetryDelayMs(error as ApiErrorLike, job.attempt);
+      const failure = error as ApiErrorLike;
+      const limited = throttled(failure);
+      if (serviceRejected(failure) || (limited && job.attempt >= MAX_ATTEMPTS - 1)) {
+        this.fatal(safeMessage, true);
+        return;
+      }
+      if (job.attempt < MAX_ATTEMPTS - 1 && (isRetryable(failure) || (done.size && !job.attempt))) {
+        const delay = getRetryDelayMs(failure, job.attempt);
+        if (limited) {
+          // Do not start fresh jobs while the server has asked us to wait.
+          // Re-check on wakeup in case another in-flight request extended it.
+          this.resumeAt = Math.max(this.resumeAt, Date.now() + delay);
+          this.concurrency = 1;
+          this.queue.unshift({ ...job, items: remaining, attempt: job.attempt + 1 });
+          requeued = true;
+          this.post({ type: "RETRYING", message: t("rateLimitWait", String(Math.ceil(delay / 1000))) });
+          return;
+        }
         requeued = true; // keep the inflight entries so a retry is not duplicated
         this.post({ type: "RETRYING", message: safeMessage });
         const timer = setTimeout(() => {
@@ -454,6 +502,7 @@ export class TranslationSession {
   }
 
   private postProgress(): void {
+    if (this.cancelled || this.finished) return;
     const done = this.completed + this.failed;
     if (done === this.lastProgress && this.total === this.lastTotal) return;
     this.lastProgress = done;
@@ -484,10 +533,10 @@ export class TranslationSession {
     });
   }
 
-  private fatal(message: string): void {
+  private fatal(message: string, retryPending = false): void {
     if (this.finished) return;
     this.finished = true;
-    this.post({ type: "FATAL_ERROR", message });
+    this.post({ type: "FATAL_ERROR", message, retryPending });
     this.cancel(message);
   }
 }

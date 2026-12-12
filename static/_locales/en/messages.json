@@ -921,5 +921,13 @@
   },
   "exportFail": {
     "message": "Could not export settings."
+  },
+  "rateLimitWait": {
+    "message": "Rate limited. Retrying this page in $time$ s.",
+    "placeholders": {
+      "time": {
+        "content": "$1"
+      }
+    }
   }
 }

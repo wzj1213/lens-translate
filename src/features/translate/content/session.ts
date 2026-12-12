@@ -11,7 +11,7 @@ export interface SessionHandlers {
   onCancelled(): void;
   /** The port died before the run finished (service worker restart, reload). */
   onDropped(): void;
-  onFatal(message: string): void;
+  onFatal(message: string, retryPending?: boolean): void;
 }
 
 /** Client side of a page-translation session: drives the renderer via the SW port. */
@@ -106,7 +106,7 @@ export class PageSession {
         this.flush();
         this.finished = true;
         this.teardown();
-        this.handlers.onFatal(message.message);
+        this.handlers.onFatal(message.message, message.retryPending);
         break;
     }
   }

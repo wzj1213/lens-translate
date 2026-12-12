@@ -62,6 +62,7 @@ export class TranslatorApp {
   /** A finite snapshot keeps manual translation linear even on infinite-scroll pages. */
   private remaining: ParaUnit[] = [];
   private waveOffset = 0;
+  private interrupted: ParaUnit[] = [];
 
   init(): Promise<void> {
     injectStyles();
@@ -214,7 +215,8 @@ export class TranslatorApp {
       case "RETRY_FAILED":
         if (this.busy || !this.settings) return {};
         this.waveOffset = 0;
-        this.remaining = this.renderer.takeFailed();
+        this.remaining = [...this.renderer.takeFailed(), ...this.interrupted];
+        this.interrupted = [];
         this.continueSweep("manual");
         return {};
       case "RESTORE_ORIGINAL":
@@ -243,7 +245,7 @@ export class TranslatorApp {
         return {
           active: this.renderer.size > 0,
           translated: this.renderer.appliedCount,
-          failed: this.renderer.failedCount,
+          failed: this.renderer.failedCount + this.interrupted.length,
           pending: this.pending(),
           autoPaused: this.autoPaused,
           busy: this.busy,
@@ -295,7 +297,7 @@ export class TranslatorApp {
     const fresh: ParaUnit[] = [];
     for (const unit of units) {
       if (!unit.block.isConnected || unit.block.dataset.lens) continue;
-      if (mode === "sweep" && (unit.nodes.some(node => !unit.block.contains(node) || shouldSkipElement(node.parentElement)) ||
+      if ((mode === "sweep" || mode === "manual") && (unit.nodes.some(node => !unit.block.contains(node) || shouldSkipElement(node.parentElement)) ||
           paragraphText(unit.nodes) !== unit.text)) continue;
       if (mode === "auto" && settings.sourceSkip && shouldSkipTranslation(unit.text, settings.targetLang)) continue;
       fresh.push(unit);
@@ -386,8 +388,13 @@ export class TranslatorApp {
           this.remaining = [];
         }
       },
-      onFatal: (msg) => {
+      onFatal: (msg, retryPending) => {
         if (this.autoActive) this.pauseAuto();
+        if (retryPending) {
+          // Keep successful rows. Only the current wave has DOM placeholders.
+          for (const { id } of this.renderer.unresolvedSegments()) this.renderer.markError(id, msg);
+          this.interrupted = this.remaining.slice(this.waveOffset);
+        }
         this.remaining = [];
         this.renderer.dropUnresolved();
         showToast(msg, "error", 6000);
@@ -452,6 +459,7 @@ export class TranslatorApp {
     this.session?.cancel();
     this.session = null;
     this.resubmits = 0;
+    this.interrupted = [];
     this.remaining = [];
     this.busy = false;
     this.bubble.setBusy(false);

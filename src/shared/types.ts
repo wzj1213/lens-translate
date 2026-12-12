@@ -219,4 +219,4 @@ export type PortOutbound =
   | { type: "RETRYING"; message: string }
   | { type: "SESSION_COMPLETE"; total: number; completed: number; failed: number }
   | { type: "SESSION_CANCELLED"; reason: string }
-  | { type: "FATAL_ERROR"; message: string };
+  | { type: "FATAL_ERROR"; message: string; retryPending?: boolean };

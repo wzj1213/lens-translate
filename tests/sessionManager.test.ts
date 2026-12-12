@@ -89,9 +89,9 @@ it("assembles repeated chunks into a single result in source order", async () =>
 it("does not paint a partial paragraph or leak chunk IDs on a failing request", async () => {
   const { messages, session } = setup((rows, index) => index === 1 ? reply(rows) : new Response("Oops", { status: 403 }));
   await session.start([{ id: "article", text: "A".repeat(850) + ". " + "B".repeat(850) }]);
-  await vi.waitFor(() => expect(messages.at(-1)).toEqual({ type: "SESSION_COMPLETE", total: 1, completed: 0, failed: 1 }));
+  await vi.waitFor(() => expect(messages.at(-1)).toMatchObject({ type: "FATAL_ERROR", retryPending: true, message: expect.stringContaining("403") }));
   expect(messages.filter(m => m.type === "TRANSLATION_RESULT")).toEqual([]);
-  expect(messages.flatMap(m => m.type === "TRANSLATION_ERROR" ? m.ids : [])).toEqual(["article"]);
+  expect(messages.flatMap(m => m.type === "TRANSLATION_ERROR" ? m.ids : [])).toEqual([]);
 });
 
 it("keeps restored contact details out of persistent cache when masking is on", async () => {
@@ -105,4 +105,40 @@ it("keeps restored contact details out of persistent cache when masking is on", 
     expect(results.find(r => r.id === "contact")?.translated).toContain("jane@example.com");
     expect(write.mock.calls.flatMap(([rows]) => rows.map(r => r.translated))).toEqual(["OK First example."]);
   } finally { vi.restoreAllMocks(); }
+});
+
+const longPage = Array.from({ length: 150 }, (_, id) => ({ id: String(id), text: "News item " + id }));
+
+it("waits before admitting queued or newly appended jobs after a 429", async () => {
+  vi.useFakeTimers();
+  const { session, calls, messages } = setup((rows, i) => i === 1
+    ? new Response("busy", { status: 429, headers: { "Retry-After": "3" } }) : reply(rows));
+  await session.start(longPage);
+  await vi.advanceTimersByTimeAsync(1);
+  session.append(items);
+  await vi.advanceTimersByTimeAsync(2998);
+  expect(calls).toHaveLength(1);
+  await vi.advanceTimersByTimeAsync(1);
+  expect(calls[1]).toEqual(calls[0]);
+  expect(messages.at(-1)).toEqual({ type: "SESSION_COMPLETE", total: 154, completed: 154, failed: 0 });
+  expect(vi.getTimerCount()).toBe(0);
+});
+
+it("stops the full run on invalid credentials and leaves no other outstanding work", async () => {
+  const { session, calls, messages } = setup(() => new Response("not authorized", { status: 401 }));
+  await session.start(longPage);
+  await vi.waitFor(() => expect(messages.at(-1)).toMatchObject({ type: "FATAL_ERROR", retryPending: true }));
+  session.append(items);
+  expect(calls).toHaveLength(1);
+  expect(messages.filter(message => message.type === "SESSION_CANCELLED")).toHaveLength(0);
+});
+
+it("stops after repeated rate limits instead of cycling through the rest of the page", async () => {
+  vi.useFakeTimers();
+  const { session, calls, messages } = setup(() => new Response("busy", { status: 429, headers: { "Retry-After": "1" } }));
+  await session.start(longPage);
+  await vi.advanceTimersByTimeAsync(5000);
+  expect(messages.at(-1)).toMatchObject({ type: "FATAL_ERROR", retryPending: true });
+  expect(calls).toHaveLength(3);
+  expect(vi.getTimerCount()).toBe(0);
 });

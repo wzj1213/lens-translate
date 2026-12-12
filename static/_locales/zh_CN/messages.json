@@ -921,5 +921,13 @@
   },
   "exportFail": {
     "message": "无法导出配置。"
+  },
+  "rateLimitWait": {
+    "message": "接口限流，本页将在 $time$ 秒后重试。",
+    "placeholders": {
+      "time": {
+        "content": "$1"
+      }
+    }
   }
 }
