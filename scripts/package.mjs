@@ -6,7 +6,7 @@ const pkg = JSON.parse(await readFile("package.json", "utf8"));
 if (manifest.version !== pkg.version) throw new Error("Package and extension versions must match.");
 
 const paths = new Set([
-  "LICENSE", "THIRD_PARTY_NOTICES.md", "reader.html", "image.html", "reader.css", "reader.js", "manifest.json", manifest.background.service_worker,
+  "LICENSE", "THIRD_PARTY_NOTICES.md", "reader.html", manifest.side_panel.default_path, "reader.css", "reader.js", "manifest.json", manifest.background.service_worker,
   manifest.action.default_popup, manifest.options_page, "popup.css", "popup.js", "options.css", "options.js",
   ...manifest.content_scripts.flatMap((script) => script.js),
   ...Object.values(manifest.icons),
