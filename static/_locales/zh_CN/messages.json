@@ -852,5 +852,8 @@
   },
   "serviceChanged": {
     "message": "另一个窗口已修改接口配置，请刷新设置页后再编辑这组连接信息。"
+  },
+  "ruleSaved": {
+    "message": "站点规则已保存"
   }
 }

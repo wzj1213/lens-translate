@@ -1,6 +1,6 @@
 import { TARGET_LANGUAGES } from "@shared/constants";
 import { applyI18n, t } from "@shared/i18n";
-import { loadSettings, normalizeSettings, saveSettings } from "@shared/settings";
+import { editSettings, loadSettings } from "@shared/settings";
 import { isAutoOnFor, setAutoForHost } from "@shared/siteRules";
 import { selectionModeFor, selectionOrigin, setSelectionModeFor } from "@shared/selectionRules";
 import type { ContentCommand, DisplayMode, PageStatus, SelectionToolbarMode, Settings, ThemeMode } from "@shared/types";
@@ -20,7 +20,6 @@ const COMMAND_BUTTONS: Record<string, ContentCommand> = {
 let settings: Settings;
 let host = "";
 let tab: chrome.tabs.Tab | undefined;
-let savingSelectionMode = false;
 let saving = false;
 let busy = false;
 let isPdf = false;
@@ -116,7 +115,7 @@ function render(): void {
     const active = button.dataset.selectionMode === selectionMode;
     button.dataset.active = String(active);
     button.setAttribute("aria-pressed", String(active));
-    button.disabled = !origin || savingSelectionMode || saving || isPdf;
+    button.disabled = !origin || saving || isPdf;
   }
   byId("selectionHint").textContent = t({
     auto: "selectionToolbarAutoHint",
@@ -124,7 +123,7 @@ function render(): void {
     off: "selectionToolbarOffHint",
   }[selectionMode]);
   byId("showSelectionToolbar").hidden = selectionMode !== "manual" || !origin || isPdf;
-  byId("showSelectionToolbar").toggleAttribute("disabled", !origin || selectionMode === "off" || savingSelectionMode);
+  byId("showSelectionToolbar").toggleAttribute("disabled", !origin || selectionMode === "off" || saving);
 }
 
 /** Reflect what the page is actually showing (translated / busy) on the CTA. */
@@ -160,7 +159,7 @@ async function refreshPageState(): Promise<void> {
 }
 
 async function sendCommand(command: ContentCommand): Promise<void> {
-  if (saving || savingSelectionMode) return;
+  if (saving) return;
   setStatus(t("statusSending"), "info");
   try {
     if (!tab?.id || !/^https?:/i.test(tab.url ?? "")) throw new Error(t("unsupportedPage"));
@@ -211,33 +210,19 @@ async function setDisplayMode(mode: DisplayMode): Promise<void> {
 
 async function setSelectionMode(mode: SelectionToolbarMode): Promise<void> {
   const origin = selectionOrigin(tab?.url);
-  if (!origin || savingSelectionMode) return;
-  savingSelectionMode = true;
-  render();
-  try {
-    const latest = await loadSettings();
-    const next = normalizeSettings({ ...latest, selectionToolbarRules: setSelectionModeFor(latest, origin, mode) });
-    await saveSettings(next);
-    settings = next;
+  if (!origin) return;
+  if (await update(latest => ({ selectionToolbarRules: setSelectionModeFor(latest, origin, mode) }))) {
     setStatus(t("selectionToolbarSaved"), "success");
-  } catch (error) {
-    setStatus(error instanceof Error ? error.message : t("toastFailed"), "error");
-  } finally {
-    savingSelectionMode = false;
-    render();
   }
 }
 
 /** Re-read before writing so a concurrent options-page save is not clobbered. */
 async function update(patch: Partial<Settings> | ((latest: Settings) => Partial<Settings>)): Promise<boolean> {
-  if (saving || savingSelectionMode) return false;
+  if (saving) return false;
   saving = true;
   render();
   try {
-    const latest = await loadSettings();
-    const next = normalizeSettings({ ...latest, ...(typeof patch === "function" ? patch(latest) : patch) });
-    await saveSettings(next);
-    settings = next;
+    settings = await editSettings(latest => typeof patch === "function" ? patch(latest) : patch);
     if (tab?.id && host && !isPdf) {
       await chrome.tabs.sendMessage(tab.id, { type: "LENS_COMMAND", command: "REFRESH_SETTINGS" }).catch(() => undefined);
     }

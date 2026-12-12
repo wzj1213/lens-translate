@@ -852,5 +852,8 @@
   },
   "serviceChanged": {
     "message": "The service changed in another window. Reload settings before editing this connection."
+  },
+  "ruleSaved": {
+    "message": "Site rule saved"
   }
 }

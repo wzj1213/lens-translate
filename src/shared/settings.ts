@@ -130,6 +130,18 @@ export async function loadSettings(): Promise<Settings> {
   return normalizeSettings(undefined);
 }
 
-export async function saveSettings(settings: Settings): Promise<void> {
-  await chrome.storage.local.set({ [SETTINGS_KEY]: settings });
+// The popup, options tabs and service worker share an extension origin. Keep
+// each read/modify/write under the same lock, including the asynchronous read.
+let localEdits = Promise.resolve();
+export async function editSettings(change: (current: Settings) => Partial<Settings>): Promise<Settings> {
+  const edit = async () => {
+    const current = await loadSettings();
+    const next = normalizeSettings({ ...current, ...change(current) });
+    await chrome.storage.local.set({ [SETTINGS_KEY]: next });
+    return next;
+  };
+  if (navigator.locks) return navigator.locks.request(SETTINGS_KEY, edit);
+  const pending = localEdits.then(edit);
+  localEdits = pending.then(() => {}, () => {});
+  return pending;
 }

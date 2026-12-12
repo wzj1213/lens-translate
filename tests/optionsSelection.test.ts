@@ -29,4 +29,13 @@ it("preserves rules saved by the popup while the options form was already open",
   expect(saved.targetLang).toBe("日本語");
   expect(saved.displayMode).toBe("replace");
   expect(saved.selectionToolbarRules).toEqual([{ origin: "http://example.test:8080", mode: "manual" }]);
+
+  saved.siteRules.push({ host: "new.test", mode: "always" });
+  const input = document.getElementById("ruleHost") as HTMLInputElement;
+  input.value = "docs.test";
+  document.getElementById("addRule")!.click();
+  document.querySelector<HTMLButtonElement>(".site-rule button")!.click();
+  await vi.waitFor(() => expect(set).toHaveBeenCalledTimes(3));
+  expect(saved.siteRules).toEqual([{ host: "docs.test", mode: "auto" }, { host: "new.test", mode: "always" }]);
+  expect(saved.model).toBe("updated-model");
 });

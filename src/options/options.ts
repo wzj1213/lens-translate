@@ -4,7 +4,7 @@ import { applyI18n, t } from "@shared/i18n";
 import { httpOrigin, normalizeEndpoint } from "@shared/endpoint";
 import { exportSettings, importSettings } from "./backup";
 import { sendToRuntime } from "@shared/messaging";
-import { loadSettings, normalizeSettings, saveSettings } from "@shared/settings";
+import { editSettings, loadSettings, normalizeSettings } from "@shared/settings";
 import { removeSiteRule, upsertSiteRule } from "@shared/siteRules";
 import type { CacheStatsResponse, ProviderId, Settings, SiteRule, SiteRuleMode, ThemeMode } from "@shared/types";
 
@@ -218,21 +218,20 @@ async function onSave(event: Event): Promise<void> {
     // Connection fields travel as one group, so a stale key cannot cross origins.
     const raw = readForm();
     const next = normalizeSettings(raw);
-    const latest = await loadSettings();
-    const changes: Record<string, unknown> = {};
-    const connection = ["endpoint", "protocol", "provider", "apiKey", "model"] as const;
-    for (const name of Object.keys(raw) as (keyof Settings)[]) {
-      if (next[name] !== baseline[name]) changes[name] = next[name];
-    }
-    if (connection.some(name => name in changes)) {
-      if (connection.some(name => latest[name] !== baseline[name] && latest[name] !== next[name])) {
-        setStatus(t("serviceChanged"), "error");
-        return;
+    const settings = await editSettings(latest => {
+      const changes: Record<string, unknown> = {};
+      const connection = ["endpoint", "protocol", "provider", "apiKey", "model"] as const;
+      for (const name of Object.keys(raw) as (keyof Settings)[]) {
+        if (next[name] !== baseline[name]) changes[name] = next[name];
       }
-      for (const name of connection) changes[name] = next[name];
-    }
-    const settings = normalizeSettings({ ...latest, ...changes });
-    await saveSettings(settings);
+      if (connection.some(name => name in changes)) {
+        if (connection.some(name => latest[name] !== baseline[name] && latest[name] !== next[name])) {
+          throw new Error(t("serviceChanged"));
+        }
+        for (const name of connection) changes[name] = next[name];
+      }
+      return changes;
+    });
     currentRules = settings.siteRules;
     fillForm(settings);
     renderRules();
@@ -329,8 +328,7 @@ function renderRules(): void {
       select.append(opt);
     }
     select.addEventListener("change", () => {
-      currentRules = upsertSiteRule(currentRules, rule.host, select.value as SiteRuleMode);
-      void persistRules();
+      void persistRule(rule.host, select.value as SiteRuleMode);
     });
 
     const remove = document.createElement("button");
@@ -338,9 +336,7 @@ function renderRules(): void {
     remove.className = "btn secondary small";
     remove.textContent = t("ruleRemove");
     remove.addEventListener("click", () => {
-      currentRules = removeSiteRule(currentRules, rule.host);
-      renderRules();
-      void persistRules();
+      void persistRule(rule.host, null);
     });
 
     row.append(host, select, remove);
@@ -352,15 +348,25 @@ function onAddRule(): void {
   const host = $("ruleHost").value.trim();
   if (!host) return;
   const mode = ($("ruleMode").value as SiteRuleMode) || "auto";
-  currentRules = upsertSiteRule(currentRules, host, mode);
-  $("ruleHost").value = "";
-  renderRules();
-  void persistRules();
+  void persistRule(host, mode).then(ok => {
+    if (ok && $("ruleHost").value.trim() === host) $("ruleHost").value = "";
+  });
 }
 
-async function persistRules(): Promise<void> {
-  const stored = await loadSettings();
-  await saveSettings(normalizeSettings({ ...stored, siteRules: currentRules }));
+async function persistRule(host: string, mode: SiteRuleMode | null): Promise<boolean> {
+  try {
+    const stored = await editSettings(({ siteRules }) => ({
+      siteRules: mode ? upsertSiteRule(siteRules, host, mode) : removeSiteRule(siteRules, host),
+    }));
+    currentRules = stored.siteRules;
+    renderRules();
+    setStatus(t("ruleSaved"), "success");
+    return true;
+  } catch (error) {
+    renderRules();
+    setStatus(error instanceof Error ? error.message : t("toastFailed"), "error");
+    return false;
+  }
 }
 
 // --- Import / export ---
@@ -384,8 +390,8 @@ async function onImport(event: Event): Promise<void> {
   input.value = "";
   if (!file) return;
   try {
-    const settings = importSettings(JSON.parse(await file.text()), await loadSettings());
-    await saveSettings(settings);
+    const data: unknown = JSON.parse(await file.text());
+    const settings = await editSettings(latest => importSettings(data, latest));
     currentRules = settings.siteRules;
     fillForm(settings);
     applyDocTheme(settings.theme);
