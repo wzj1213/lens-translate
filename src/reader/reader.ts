@@ -8,7 +8,7 @@ import { translateText } from "@shared/translateText";
 import { fetchFile, isPdf, validateFile } from "./files";
 import { watchImages } from "./imageQueue";
 import { openPdf, renderPdf } from "./pdf";
-import { recognize } from "./ocr";
+import { recognize, releaseOcr } from "./ocr";
 
 const el = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const button = (id: string) => el<HTMLButtonElement>(id);
@@ -163,6 +163,7 @@ function clearText(): void {
 
 function resetDocument(): void {
   stop();
+  releaseOcr();
   if (pdf) void pdf.loadingTask.destroy().catch(() => {});
   pdf = undefined;
   picture = undefined;
@@ -376,6 +377,7 @@ target.onchange = () => {
   resetTranslation();
 };
 language.onchange = () => {
+  releaseOcr();
   if (picture || scanned) void readImage();
   else if (task) cancel();
 };
