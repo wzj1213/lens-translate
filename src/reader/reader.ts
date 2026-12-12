@@ -90,7 +90,7 @@ async function display(blob: Blob, isPdf: boolean, signal: AbortSignal): Promise
   image.hidden = isPdf; el("sheet").hidden = true;
   el("ocrControls").hidden = isPdf; el("pages").hidden = !isPdf;
   if (isPdf) {
-    const doc = await openPdf(new Uint8Array(await blob.arrayBuffer()));
+    const doc = await openPdf(new Uint8Array(await blob.arrayBuffer()), signal);
     if (signal.aborted) { void doc.loadingTask.destroy(); return; }
     pdf = doc; await showPage(1);
   } else {

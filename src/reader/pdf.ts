@@ -2,6 +2,14 @@ import type { PDFDocumentProxy, PDFPageProxy } from "pdfjs-dist";
 import { t } from "@shared/i18n";
 
 export interface TextBox { text: string; x: number; y: number; w: number; h: number }
+function joinText(left: string, right: string, nextLine: boolean): string {
+  const a = left.trimEnd(), b = right.trimStart();
+  if (nextLine && /\p{L}-$/u.test(a) && /^\p{Ll}/u.test(b)) return a.slice(0, -1) + b;
+  const compact = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]$/u.test(a) &&
+    /^[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u.test(b);
+  return a + (compact || /^[,.;?!。！？、，；：）】]/u.test(b) ? "" : " ") + b;
+}
+
 export function paragraphs(boxes: TextBox[]): TextBox[] {
   const groups: TextBox[] = [];
   let last: TextBox | undefined;
@@ -16,24 +24,39 @@ export function paragraphs(boxes: TextBox[]): TextBox[] {
       const bottom = Math.max(group.y + group.h, box.y + box.h);
       group.x = Math.min(group.x, box.x); group.y = Math.min(group.y, box.y);
       group.w = right - group.x; group.h = bottom - group.y;
-      group.text += " " + box.text;
+      group.text = joinText(group.text, box.text, Boolean(nextLine));
     } else groups.push({ ...box });
     last = box;
   }
   return groups;
 }
 
-export async function openPdf(data: Uint8Array): Promise<PDFDocumentProxy> {
+export async function openPdf(data: Uint8Array, signal?: AbortSignal): Promise<PDFDocumentProxy> {
+  signal?.throwIfAborted();
   const base = chrome.runtime.getURL("vendor/pdf/");
   const pdf = await import(base + "pdf.mjs") as typeof import("pdfjs-dist");
   pdf.GlobalWorkerOptions.workerSrc = base + "pdf.worker.mjs";
-  return pdf.getDocument({ data, cMapUrl: base + "cmaps/", cMapPacked: true, standardFontDataUrl: base + "standard_fonts/",
-    iccUrl: base + "iccs/", disableWorkerRendering: true, wasmUrl: base + "wasm/", useSystemFonts: true, enableXfa: false, stopAtErrors: false }).promise;
+  signal?.throwIfAborted();
+  const task = pdf.getDocument({ data, cMapUrl: base + "cmaps/", cMapPacked: true, standardFontDataUrl: base + "standard_fonts/",
+    iccUrl: base + "iccs/", disableWorkerRendering: true, wasmUrl: base + "wasm/", useSystemFonts: true, enableXfa: false, stopAtErrors: false });
+  const abort = () => { void task.destroy().catch(() => {}); };
+  signal?.addEventListener("abort", abort, { once: true });
+  try {
+    const doc = await task.promise;
+    signal?.throwIfAborted();
+    return doc;
+  } catch (error) {
+    if (!signal?.aborted) abort();
+    throw error;
+  } finally {
+    signal?.removeEventListener("abort", abort);
+  }
 }
 
 export async function renderPdf(page: PDFPageProxy, signal: AbortSignal, select: (text: string) => void) {
+  signal.throwIfAborted();
   const viewport = page.getViewport({ scale: 1 });
-  const scale = Math.min(2, 1700 / Math.max(viewport.width, viewport.height));
+  const scale = Math.min(3, 2600 / Math.max(viewport.width, viewport.height));
   const canvas = document.createElement("canvas");
   const pixels = page.getViewport({ scale });
   canvas.width = Math.ceil(pixels.width); canvas.height = Math.ceil(pixels.height);
@@ -41,32 +64,42 @@ export async function renderPdf(page: PDFPageProxy, signal: AbortSignal, select:
   const cancel = () => task.cancel();
   signal.addEventListener("abort", cancel, { once: true });
   try {
-    const [, content] = await Promise.all([task.promise, page.getTextContent()]);
+    const [, content] = await Promise.all([task.promise, page.getTextContent().catch(() => ({ items: [] }))]);
     signal.throwIfAborted();
     const boxes: TextBox[] = [];
     for (const item of content.items) {
       if (!("str" in item) || !item.str.trim()) continue;
-      const [, , , , x, y] = item.transform;
-      const [x1, y1] = viewport.convertToViewportPoint(x, y - item.height * .2);
-      const [x2, y2] = viewport.convertToViewportPoint(x + item.width, y + item.height * .85);
-      boxes.push({ text: item.str, x: Math.min(x1, x2), y: Math.min(y1, y2), w: Math.abs(x2-x1), h: Math.abs(y2-y1) });
+      const [a, b, , , x, y] = item.transform;
+      const angle = Math.atan2(b, a);
+      const dx = Math.cos(angle), dy = Math.sin(angle);
+      const h = item.height || Math.hypot(a, b);
+      const points = [0, item.width].flatMap(w => [-.2, .85].map(offset =>
+        viewport.convertToViewportPoint(x + dx * w - dy * h * offset, y + dy * w + dx * h * offset)));
+      const xs = points.map(point => point[0]), ys = points.map(point => point[1]);
+      const left = Math.max(0, Math.min(...xs)), top = Math.max(0, Math.min(...ys));
+      const right = Math.min(viewport.width, Math.max(...xs)), bottom = Math.min(viewport.height, Math.max(...ys));
+      if (right > left && bottom > top) {
+        boxes.push({ text: item.str, x: left, y: top, w: right - left, h: bottom - top });
+      }
     }
     const regions = document.createDocumentFragment();
     const groups = paragraphs(boxes);
     for (const block of groups) {
       const button = document.createElement("button");
-      button.className = "region"; button.type = "button";
+      button.className = "region";
+      button.type = "button";
+      button.setAttribute("aria-pressed", "false");
       button.setAttribute("aria-label", t("readerTranslate") + " · " + block.text.slice(0, 100));
       button.style.left = 100 * block.x / viewport.width + "%";
       button.style.top = 100 * block.y / viewport.height + "%";
       button.style.width = 100 * block.w / viewport.width + "%";
       button.style.height = 100 * block.h / viewport.height + "%";
       button.addEventListener("click", () => {
-        button.parentElement?.querySelector('[aria-pressed="true"]')?.removeAttribute("aria-pressed");
+        button.parentElement?.querySelector('[aria-pressed="true"]')?.setAttribute("aria-pressed", "false");
         button.setAttribute("aria-pressed", "true"); select(block.text);
       });
       regions.append(button);
     }
-    return { canvas, regions, hasText: groups.length > 0 };
+    return { canvas, regions, hasText: groups.length > 0, text: groups.map(row => row.text.trim()).join("\n\n") };
   } finally { signal.removeEventListener("abort", cancel); }
 }

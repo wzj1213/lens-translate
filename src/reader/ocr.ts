@@ -7,9 +7,9 @@ export function recognizedText(text: string, language: string): string {
   return (language === "eng" ? text : text.replace(betweenCjkCharacters, "")).trim();
 }
 
-export async function recognize(blob: Blob, language: string, signal: AbortSignal, progress: (message: string) => void): Promise<string> {
+export async function recognize(blob: Blob | HTMLCanvasElement, language: string, signal: AbortSignal, progress: (message: string) => void): Promise<string> {
   signal.throwIfAborted();
-  const bitmap = await createImageBitmap(blob);
+  const bitmap = blob instanceof HTMLCanvasElement ? blob : await createImageBitmap(blob);
   try {
     signal.throwIfAborted();
     const ratio = Math.min(1, 3000 / Math.max(bitmap.width, bitmap.height));
@@ -48,6 +48,6 @@ export async function recognize(blob: Blob, language: string, signal: AbortSigna
       void starting.then(worker => worker.terminate()).catch(() => {});
     }
   } finally {
-    bitmap.close();
+    if (!(bitmap instanceof HTMLCanvasElement)) bitmap.close();
   }
 }
