@@ -705,5 +705,14 @@
   },
   "toastRestoredPaused": {
     "message": "Original restored. Translate again to resume auto-translation."
+  },
+  "errStream": {
+    "message": "Couldn’t read the model response. Check the API protocol and try again."
+  },
+  "errTruncated": {
+    "message": "The model stopped before finishing. Try a shorter passage or a smaller batch."
+  },
+  "errRefused": {
+    "message": "The provider declined to translate this passage."
   }
 }

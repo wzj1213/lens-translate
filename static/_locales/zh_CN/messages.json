@@ -705,5 +705,14 @@
   },
   "toastRestoredPaused": {
     "message": "已恢复原文。再次翻译本页可恢复自动翻译。"
+  },
+  "errStream": {
+    "message": "模型响应不完整，请检查接口协议后重试。"
+  },
+  "errTruncated": {
+    "message": "模型在翻译完成前停止了输出。请缩短文本或调小每批字符数。"
+  },
+  "errRefused": {
+    "message": "服务商未能翻译这段内容。"
   }
 }

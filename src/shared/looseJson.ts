@@ -4,6 +4,8 @@ import type { TranslatedItem } from "./types";
 export function extractTextContent(data: unknown): string {
   const d = data as any;
   if (typeof d?.choices?.[0]?.message?.content === "string") return d.choices[0].message.content;
+  const content = d?.choices?.[0]?.message?.content;
+  if (Array.isArray(content)) return content.filter(c => typeof c?.text === "string").map(c => c.text).join("");
   if (typeof d?.choices?.[0]?.text === "string") return d.choices[0].text;
   if (typeof d?.output_text === "string") return d.output_text;
   // Anthropic Messages API: { content: [{ type: "text", text: "..." }, ...] }

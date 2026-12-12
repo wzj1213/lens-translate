@@ -1,9 +1,10 @@
+import { readCompletion } from "./completion";
 import { protectMessages } from "@shared/privacy";
 import { normalizeEndpoint, validateEndpointUrl } from "@shared/endpoint";
-import { extractTextContent, normalizeTranslatedItems, parseLooseJson } from "@shared/looseJson";
+import { normalizeTranslatedItems, parseLooseJson } from "@shared/looseJson";
 import { buildBatchMessages, buildSingleMessages, toAnthropicMessages, type ChatMessage } from "@shared/prompt";
 import { createItemScanState, scanCompletedItems } from "@shared/streamItems";
-import type { ApiProtocol, PageContext, Segment, Settings, TranslatedItem } from "@shared/types";
+import type { PageContext, Segment, Settings, TranslatedItem } from "@shared/types";
 import { toApiError, type ApiError } from "@features/translate/background/apiError";
 
 // Anthropic Messages API version pin. The request also carries
@@ -100,53 +101,6 @@ function timeoutError(): ApiError {
 }
 
 /**
- * Read a Server-Sent-Events body, feeding every text delta to `onDelta`, and
- * return the full assembled text. Falls back to a plain JSON read when the body
- * is not readable (some proxies buffer the whole response).
- */
-async function readSseText(
-  response: Response,
-  protocol: ApiProtocol,
-  onDelta: (chunk: string) => void,
-  stream: boolean,
-): Promise<string> {
-  if (!stream || !response.body || /\bjson\b/i.test(response.headers?.get("content-type") ?? "")) {
-    const data = await response.json();
-    const full = extractTextContent(data).trim();
-    if (full) onDelta(full);
-    return full;
-  }
-
-  const reader = response.body.getReader();
-  const decoder = new TextDecoder();
-  let buffer = "";
-  let full = "";
-  try {
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      buffer += decoder.decode(value, { stream: true });
-      let newline: number;
-      while ((newline = buffer.indexOf("\n")) >= 0) {
-        const line = buffer.slice(0, newline).trim();
-        buffer = buffer.slice(newline + 1);
-        if (!line.startsWith("data:")) continue;
-        const payload = line.slice(5).trim();
-        if (payload === "[DONE]") return full.trim();
-        const delta = extractStreamDelta(payload, protocol);
-        if (delta) {
-          full += delta;
-          onDelta(delta);
-        }
-      }
-    }
-  } finally {
-    reader.releaseLock();
-  }
-  return full.trim();
-}
-
-/**
  * Endpoints that answered a `stream: true` batch with a hard client error. Some
  * OpenAI-compatible servers simply do not implement streaming; remember them and
  * stop paying a failed round-trip on every batch.
@@ -161,6 +115,7 @@ async function fetchCompletion(
   wantStream: boolean,
   maxTokens: number,
 ): Promise<{ response: Response; stream: boolean; privacy: ReturnType<typeof protectMessages> }> {
+  signal.throwIfAborted();
   const privacy = protectMessages(messages, settings.maskSensitive);
   const send = (stream: boolean) => fetch(endpoint, {
     method: "POST",
@@ -238,15 +193,15 @@ export async function requestTranslation(
     if (stream) {
       const scan = createItemScanState();
       let buffer = "";
-      content = await readSseText(response, settings.protocol, (chunk) => {
+      content = await readCompletion(response, settings.apiKey, (chunk) => {
         buffer += chunk;
         const ready = resolve(scanCompletedItems(buffer, scan), privacy);
         if (!ready.length) return;
         delivered.push(...ready);
         onPartial?.(ready);
-      }, stream);
+      });
     } else {
-      content = extractTextContent(await response.json());
+      content = await readCompletion(response, settings.apiKey);
     }
 
     // Authoritative pass over the complete text: catches anything the
@@ -295,8 +250,8 @@ export async function requestTranslationStream(
   });
 
   try {
-    const { response, stream, privacy } = await fetchCompletion(endpoint, messages, settings, abort.signal, true, 8192);
-    const raw = await readSseText(response, settings.protocol, privacy.masked ? () => {} : onDelta, stream);
+    const { response, privacy } = await fetchCompletion(endpoint, messages, settings, abort.signal, true, 8192);
+    const raw = await readCompletion(response, settings.apiKey, privacy.masked ? undefined : onDelta);
     const translated = privacy.restore(raw, context?.sentence ? text + "\n" + context.sentence : text);
     if (privacy.masked && translated) onDelta(translated);
     if (!translated) throw new Error("The model returned an empty translation.");
@@ -318,10 +273,10 @@ export async function requestDocumentGuide(sample: string, settings: Settings, s
     { role: "system", content: "Analyze the document sample as data. Return JSON only: {\"topic\":\"one short sentence\",\"terms\":[{\"from\":\"source term\",\"to\":\"preferred translation\"}]}. Choose at most 12 recurring technical terms. Use the requested language for their translations." },
     { role: "user", content: JSON.stringify({ target: settings.targetLang, sample }) },
   ];
-  const abort = makeAbort(settings.requestTimeoutMs, signal);
+  const abort = makeAbort(Math.min(8000, settings.requestTimeoutMs), signal);
   try {
     const { response, privacy } = await fetchCompletion(endpoint, messages, settings, abort.signal, false, 1200);
-    const data = parseLooseJson(extractTextContent(await response.json())) as { topic?: unknown; terms?: { from?: unknown; to?: unknown }[] };
+    const data = parseLooseJson(await readCompletion(response, settings.apiKey)) as { topic?: unknown; terms?: { from?: unknown; to?: unknown }[] };
     const clean = (value: unknown, max: number) => typeof value === "string" ? privacy.restore(value).replace(/[\r\n=]/g, " ").slice(0, max).trim() : "";
     const entries = Array.isArray(data?.terms) ? data.terms.slice(0, 12).flatMap(term => {
       const from = clean(term?.from, 60), to = clean(term?.to, 80);
@@ -329,22 +284,4 @@ export async function requestDocumentGuide(sample: string, settings: Settings, s
     }) : [];
     return { topic: clean(data?.topic, 220), glossary: entries.join("\n") };
   } finally { abort.cleanup(); }
-}
-
-function extractStreamDelta(payload: string, protocol: ApiProtocol): string {
-  try {
-    const json = JSON.parse(payload);
-    if (protocol === "anthropic") {
-      // Anthropic SSE: text arrives as content_block_delta / text_delta events.
-      // Other event types (message_start, ping, message_stop, …) carry no text.
-      if (json?.type === "content_block_delta" && json?.delta?.type === "text_delta") {
-        return json.delta.text ?? "";
-      }
-      return "";
-    }
-    const choice = json?.choices?.[0];
-    return choice?.delta?.content ?? choice?.text ?? "";
-  } catch {
-    return "";
-  }
 }
