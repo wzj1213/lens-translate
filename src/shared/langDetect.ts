@@ -35,6 +35,8 @@ export function detectBaseLang(text: string): LangCode {
   }
   if (letters === 0) return "unknown";
 
+  // A short name or example in another script must not hide an entire sentence.
+  if ((counts.latin ?? 0) >= 15 && counts.latin >= letters * 0.75) return "latin";
   if ((counts.kana ?? 0) > 0) return "ja";
   if ((counts.hangul ?? 0) > 0) return "ko";
   if ((counts.han ?? 0) > 0) return "zh";

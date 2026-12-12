@@ -12,7 +12,7 @@ import { FloatingBubble } from "@features/translate/content/bubble";
 import { CaptionTranslator } from "./captions";
 import { HoverTranslator } from "./hover";
 import { inputUndoKey, undoInput, translateFocusedInput } from "@features/translate/content/inputBox";
-import { setTranslateUiText, type ParaUnit } from "@features/translate/content/paragraphGrouper";
+import { paragraphText, setTranslateUiText, shouldSkipElement, type ParaUnit } from "@features/translate/content/paragraphGrouper";
 import { Renderer } from "@features/translate/content/render";
 import { SelectionTranslator } from "@features/translate/content/selection";
 import { NativePageSession } from "./nativeSession";
@@ -23,8 +23,6 @@ import { AutoTranslator, isPageVisible } from "@features/translate/content/obser
 
 /** Give up re-submitting segments a dying session dropped after this many tries. */
 const MAX_RESUBMITS = 2;
-/** Runaway guard for the whole-page sweep (20 x maxSegments ≈ 6400 paragraphs). */
-const MAX_SWEEP_WAVES = 20;
 
 /**
  * How a batch of segments was requested. "manual" is the first wave of an
@@ -62,8 +60,9 @@ export class TranslatorApp {
   private busy = false;
   private autoActive = false;
   private resubmits = 0;
-  /** Waves left in the current "translate this page" sweep; 0 = not sweeping. */
-  private sweepWaves = 0;
+  /** A finite snapshot keeps manual translation linear even on infinite-scroll pages. */
+  private remaining: ParaUnit[] = [];
+  private waveOffset = 0;
 
   init(): Promise<void> {
     injectStyles();
@@ -234,25 +233,25 @@ export class TranslatorApp {
     const settings = this.settings;
     if (!settings) return;
     if (this.renderer.size > 0) this.restoreOriginal({ silent: true });
-    // "Translate this page" means the whole page. maxSegments caps one REQUEST
-    // wave, not the page: the sweep keeps going until nothing is left.
-    this.sweepWaves = MAX_SWEEP_WAVES;
-    const units = collectPrioritized({ limit: settings.maxSegments });
-    this.translateUnits(units, "manual");
+    this.hover.clear();
+    this.sample = "";
+    this.waveOffset = 0;
+    this.remaining = collectPrioritized({
+      accept: unit => !settings.sourceSkip || !shouldSkipTranslation(unit.text, settings.targetLang),
+    });
+    if (!this.continueSweep("manual")) showToast(this.text("toastNoText"), "info", 2600);
   }
 
-  /** Queue the next wave of an explicit page translation. True if more was sent. */
-  private continueSweep(): boolean {
-    if (this.sweepWaves <= 0 || !isUserInitiated(this.sessionMode) || !this.settings) return false;
-    this.sweepWaves -= 1;
-    // Already-handled blocks carry data-lens and are skipped by the collector,
-    // so each wave strictly shrinks the remaining pool and this terminates.
-    const units = collectPrioritized({ limit: this.settings.maxSegments });
-    if (!units.length) {
-      this.sweepWaves = 0;
-      return false;
+  private continueSweep(mode: "manual" | "sweep" = "sweep"): boolean {
+    if (!this.settings) return false;
+    while (this.waveOffset < this.remaining.length) {
+      const start = this.waveOffset;
+      this.waveOffset += this.settings.maxSegments;
+      const units = this.remaining.slice(start, this.waveOffset);
+      if (this.translateUnits(units, mode)) return true;
     }
-    return this.translateUnits(units, "sweep");
+    this.remaining = [];
+    return false;
   }
 
   private translateUnits(units: ParaUnit[], mode: SubmitMode): boolean {
@@ -261,19 +260,13 @@ export class TranslatorApp {
 
     const fresh: ParaUnit[] = [];
     for (const unit of units) {
-      if (this.renderer.has(unit.block.dataset.lensId ?? "")) continue;
-      if (settings.sourceSkip && shouldSkipTranslation(unit.text, settings.targetLang)) {
-        unit.block.dataset.lens = "skip";
-        continue;
-      }
+      if (!unit.block.isConnected || unit.block.dataset.lens) continue;
+      if (mode === "sweep" && (unit.nodes.some(node => !unit.block.contains(node) || shouldSkipElement(node.parentElement)) ||
+          paragraphText(unit.nodes) !== unit.text)) continue;
+      if (mode === "auto" && settings.sourceSkip && shouldSkipTranslation(unit.text, settings.targetLang)) continue;
       fresh.push(unit);
     }
-
-    if (!fresh.length) {
-      if (mode === "manual") showToast(this.text("toastNoText"), "info", 2600);
-      if (mode === "sweep") this.sweepWaves = 0;
-      return false;
-    }
+    if (!fresh.length) return false;
 
     const segments: Segment[] = fresh.map((unit) => {
       const id = createId("seg");
@@ -295,7 +288,7 @@ export class TranslatorApp {
     try {
       ensureExtensionContext();
     } catch (error) {
-      this.sweepWaves = 0;
+      this.remaining = [];
       this.renderer.dropUnresolved();
       showToast(formatContentError(error), "error", 5000);
       return;
@@ -339,17 +332,20 @@ export class TranslatorApp {
         if (this.autoActive) this.auto.nudge();
       },
       onCancelled: () => {
-        this.sweepWaves = 0;
+        this.remaining = [];
         this.renderer.dropUnresolved();
         if (isUserInitiated(this.sessionMode)) showToast(this.text("toastStopped"), "info", 2500);
       },
       onDropped: () => {
         // The service worker went away mid-run; retry the leftovers once or twice
         // instead of leaving placeholders shimmering forever.
-        if (!this.resubmitUnresolved()) this.renderer.dropUnresolved();
+        if (!this.resubmitUnresolved()) {
+          this.renderer.dropUnresolved();
+          this.remaining = [];
+        }
       },
       onFatal: (msg) => {
-        this.sweepWaves = 0;
+        this.remaining = [];
         this.renderer.dropUnresolved();
         showToast(msg, "error", 6000);
       },
@@ -362,6 +358,7 @@ export class TranslatorApp {
     try {
       this.session.start();
     } catch (error) {
+      this.remaining = [];
       this.busy = false;
       this.bubble.setBusy(false);
       this.renderer.dropUnresolved();
@@ -400,11 +397,6 @@ export class TranslatorApp {
     this.stopSession();
     this.hover.clear();
     this.renderer.restoreAll();
-    document.querySelectorAll<HTMLElement>("[data-lens]").forEach((el) => {
-      if (el.dataset.lensUi) return; // never strip markers off our own injected UI
-      delete el.dataset.lens;
-      delete el.dataset.lensId;
-    });
     // The observer remembers every block it has already watched; without this,
     // restored blocks are never observed again and auto-translate goes dead on
     // this page until reload.
@@ -416,7 +408,7 @@ export class TranslatorApp {
     this.session?.cancel();
     this.session = null;
     this.resubmits = 0;
-    this.sweepWaves = 0;
+    this.remaining = [];
     this.busy = false;
     this.bubble.setBusy(false);
     // We disconnect before the worker's SESSION_CANCELLED can arrive, so nothing

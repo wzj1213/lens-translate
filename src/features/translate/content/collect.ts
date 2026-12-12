@@ -1,7 +1,8 @@
 import { collectUnits, type ParaUnit } from "@features/translate/content/paragraphGrouper";
 
 export interface CollectOptions {
-  limit: number;
+  limit?: number;
+  accept?: (unit: ParaUnit) => boolean;
   viewportOnly?: boolean;
   marginTop?: number;
   marginBottom?: number;
@@ -48,16 +49,13 @@ function inViewport(rect: DOMRect | null, marginTop: number, marginBottom: numbe
 export function collectPrioritized(options: CollectOptions): ParaUnit[] {
   const marginTop = options.marginTop ?? 160;
   const marginBottom = options.marginBottom ?? 160;
-  const scored = collectUnits(document.body).map((unit) => {
+  const scored: { unit: ParaUnit; score: number }[] = [];
+  for (const unit of collectUnits(document.body)) {
+    if (options.accept && !options.accept(unit)) continue;
     const rect = firstRect(unit);
-    return { unit, rect, visible: options.viewportOnly ? inViewport(rect, marginTop, marginBottom) : true };
-  });
-
-  let pool = scored;
-  if (options.viewportOnly) {
-    const visible = scored.filter((entry) => entry.visible);
-    if (visible.length) pool = visible;
+    if (options.viewportOnly && !inViewport(rect, marginTop, marginBottom)) continue;
+    scored.push({ unit, score: priorityScore(rect) });
   }
-  pool.sort((a, b) => priorityScore(a.rect) - priorityScore(b.rect));
-  return pool.slice(0, options.limit).map((entry) => entry.unit);
+  scored.sort((a, b) => a.score - b.score);
+  return scored.slice(0, options.limit).map(entry => entry.unit);
 }

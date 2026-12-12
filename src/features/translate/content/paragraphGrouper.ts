@@ -123,14 +123,27 @@ function getStyle(el: Element): CSSStyleDeclaration | null {
   return style;
 }
 
+function ancestor(el: Element): Element | null {
+  if (el.parentElement) return el.parentElement;
+  const root = el.getRootNode();
+  return root instanceof ShadowRoot ? root.host : null;
+}
+
 export function shouldSkipElement(el: Element | null): boolean {
   if (el && !inReadingArea(el)) return true;
-  for (let cur: Element | null = el; cur; cur = cur.parentElement) {
+  let explicitTranslate = false;
+  for (let cur = el; cur; cur = ancestor(cur)) {
     if (SKIP_TAGS.has(cur.tagName)) return true;
-    if (cur.getAttribute("aria-hidden") === "true") return true;
+    if (cur.getAttribute("aria-hidden") === "true" || cur.hasAttribute("hidden") || cur.hasAttribute("inert")) return true;
+    if (cur.classList.contains("notranslate")) return true;
+    if (!explicitTranslate && cur.hasAttribute("translate")) {
+      const value = cur.getAttribute("translate")?.toLowerCase();
+      if (value === "no") return true;
+      explicitTranslate = value === "yes" || value === "";
+    }
     if (cur instanceof HTMLElement) {
-      if (cur.isContentEditable) return true;
-      if (cur.dataset.lens || cur.dataset.lensUi) return true;
+      if (cur.isContentEditable || cur.matches('[contenteditable]:not([contenteditable="false" i])')) return true;
+      if (cur.dataset.lensUi) return true;
     }
     if (cur.tagName === "BODY" || cur.tagName === "HTML") break;
   }
@@ -200,7 +213,7 @@ function isVisible(el: Element): boolean {
       }
     }
     chain.push(cur);
-    cur = cur.parentElement;
+    cur = ancestor(cur);
   }
 
   if (cur && cur !== top && result === false) visibleCache.set(cur, false);
@@ -248,14 +261,15 @@ function renderModeFor(block: HTMLElement, text: string, chrome: boolean): Rende
 /** Pure structural grouping: text nodes keyed by their nearest block ancestor. */
 export function groupParagraphs(
   root: ParentNode,
-  accept: (raw: string) => boolean = isTranslatableTextValue,
+  accept?: (raw: string) => boolean,
 ): Map<HTMLElement, Text[]> {
   const groups = new Map<HTMLElement, Text[]>();
   const doc = (root as Node).ownerDocument ?? document;
   const walker = doc.createTreeWalker(root as Node, NodeFilter.SHOW_TEXT, {
     acceptNode(node: Node) {
       const text = node as Text;
-      if (!accept(text.nodeValue ?? "")) return NodeFilter.FILTER_REJECT;
+      if (accept && !accept(text.data)) return NodeFilter.FILTER_REJECT;
+      if (!text.data.trim() && !(text.previousSibling && text.nextSibling)) return NodeFilter.FILTER_REJECT;
       const parent = text.parentElement;
       if (!parent || shouldSkipElement(parent) || !isVisible(parent)) return NodeFilter.FILTER_REJECT;
       return NodeFilter.FILTER_ACCEPT;
@@ -265,7 +279,7 @@ export function groupParagraphs(
   while (walker.nextNode()) {
     const node = walker.currentNode as Text;
     const block = nearestBlock(node);
-    if (!block) continue;
+    if (!block || block.dataset.lens) continue;
     const existing = groups.get(block);
     if (existing) existing.push(node);
     else groups.set(block, [node]);
@@ -273,8 +287,13 @@ export function groupParagraphs(
   return groups;
 }
 
+/** Preserve author-supplied punctuation and spaces around inline markup. */
+export function paragraphText(nodes: Text[]): string {
+  return normalizeText(nodes.map(node => node.data).join(""));
+}
+
 export function toUnit(block: HTMLElement, nodes: Text[]): ParaUnit | null {
-  const text = normalizeText(nodes.map((node) => node.nodeValue ?? "").join(" "));
+  const text = paragraphText(nodes);
   if (!isTranslatableTextValue(text)) return null;
   // Leave proper nouns / model names / version & code identifiers untouched
   // (e.g. chart axis labels like "Claude Opus 4.8 (max)", "GPT-5.5").
@@ -286,6 +305,9 @@ export function toUnit(block: HTMLElement, nodes: Text[]): ParaUnit | null {
 
 function openShadowRoots(root: ParentNode): ShadowRoot[] {
   const out: ShadowRoot[] = [];
+  if (root instanceof Element && root.shadowRoot) {
+    out.push(root.shadowRoot, ...openShadowRoots(root.shadowRoot));
+  }
   const doc = (root as Node).ownerDocument ?? document;
   const walker = doc.createTreeWalker(root as Node, NodeFilter.SHOW_ELEMENT, {
     acceptNode: (node: Node) =>
