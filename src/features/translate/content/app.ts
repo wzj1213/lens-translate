@@ -31,12 +31,21 @@ type SubmitMode = "manual" | "sweep" | "auto";
 
 const isUserInitiated = (mode: SubmitMode): boolean => mode !== "auto";
 
+// Ordinary fragment links scroll inside the same article. Hash routers navigate.
+function route(): string {
+  const { pathname, hash } = location;
+  return pathname + (/^#!?\//.test(hash) ? hash : "");
+}
+
 export class TranslatorApp {
   private settings: PageSettings | null = null;
   private readonly renderer = new Renderer(block => this.auto.refresh(block), active => this.bubble.setActive(active));
   private readonly captions = new CaptionTranslator();
   private readonly hover = new HoverTranslator();
-  private sampleUrl = "";
+  private readonly navigation = (window as Window & { navigation?: EventTarget }).navigation;
+  private currentRoute = route();
+  private query = location.search;
+  private navigationFrame = 0;
   private sample = "";
   private readonly selection = new SelectionTranslator();
   private readonly bar = new SelectionBar(({ text, rect, sentence }) => this.selection.translateSelection(text, rect, sentence));
@@ -74,6 +83,7 @@ export class TranslatorApp {
     this.bar.init();
     window.addEventListener("pagehide", this.onPageHide, true);
     window.addEventListener("pageshow", this.onPageShow, true);
+    this.navigation?.addEventListener("currententrychange", this.onEntryChange);
     document.addEventListener("visibilitychange", this.onVisibilityChange);
     return this.loadAndApply();
   }
@@ -81,6 +91,8 @@ export class TranslatorApp {
   // On a bfcache freeze (event.persisted) the JS context survives, so we only stop
   // in-flight network work and keep all listeners/observers alive for restore.
   private readonly onPageHide = (event: PageTransitionEvent): void => {
+    cancelAnimationFrame(this.navigationFrame);
+    this.navigationFrame = 0;
     hideToast();
     this.stopSession();
     cancelDrafts();
@@ -97,11 +109,38 @@ export class TranslatorApp {
     this.bubble.unmount();
     window.removeEventListener("pagehide", this.onPageHide, true);
     window.removeEventListener("pageshow", this.onPageShow, true);
+    this.navigation?.removeEventListener("currententrychange", this.onEntryChange);
     document.removeEventListener("visibilitychange", this.onVisibilityChange);
   };
 
   private readonly onPageShow = (event: PageTransitionEvent): void => {
     if (event.persisted) this.loadAndApply();
+  };
+
+  private readonly onEntryChange = (event: Event): void => {
+    const next = route();
+    const searchChanged = this.query !== location.search;
+    this.query = location.search;
+    // Sites often replace tracking parameters or playback time without navigating.
+    if (this.currentRoute === next &&
+        (!searchChanged || (event as Event & { navigationType?: string }).navigationType === "replace")) return;
+    this.currentRoute = next;
+    this.sample = "";
+    this.auto.disable();
+    this.autoActive = false;
+    this.stopSession();
+    this.renderer.restoreAll();
+    cancelDrafts();
+    this.hover.clear();
+    this.selection.cancel();
+    this.bar.hide();
+    hideToast();
+    // Re-observe the new article after the router has updated the document.
+    cancelAnimationFrame(this.navigationFrame);
+    this.navigationFrame = requestAnimationFrame(() => {
+      this.navigationFrame = 0;
+      this.syncAuto();
+    });
   };
 
   /**
@@ -349,7 +388,6 @@ export class TranslatorApp {
     }
     this.sessionMode = mode;
     const settings = this.settings!;
-    if (this.sampleUrl !== location.href) { this.sampleUrl = location.href; this.sample = ""; }
     if (settings.engine === "model" && settings.consistentTerms && this.sample.length < 1600) {
       // Build a bounded excerpt without copying a full wave of long paragraphs.
       for (const segment of segments) {

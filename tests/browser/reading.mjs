@@ -53,6 +53,37 @@ export async function dynamic({ article, command, requests, set }) {
   assert.equal((await command(page, "GET_STATUS")).autoPaused, true);
 }
 
+export async function navigation({ article, command, requests, set }) {
+  await set({ maxConcurrency: 1 });
+  const page = await article("<p>Slow response</p>" + rows(130));
+  const status = () => command(page, "GET_STATUS");
+  await command(page, "TRANSLATE_PAGE");
+  await until(() => requests.length === 1);
+  await page.evaluate(() => {
+    history.pushState({}, "", "/second");
+    document.querySelector("article").innerHTML = "<p>Under the stars.</p>";
+  });
+  await until(async () => !(await status()).busy);
+  assert.equal(requests.length, 1, "do not drain the queue for the previous article");
+  assert.equal((await status()).pending, 0);
+  await set({ autoTranslateEnabled: true });
+  const translated = page.locator(translation);
+  await translated.waitFor();
+  assert.equal(await translated.innerText(), "OK Under the stars.");
+  await page.evaluate(() => {
+    history.replaceState({}, "", "?time=15");
+    history.pushState({}, "", "#chapter");
+  });
+  assert.equal((await status()).translated, 1);
+  await page.evaluate(() => {
+    history.pushState({}, "", "#/book/three");
+    document.querySelector("article").innerHTML = "<p>The morning sun.</p>";
+  });
+  await translated.waitFor();
+  assert.equal(await translated.innerText(), "OK The morning sun.");
+  assert.equal(requests.length, 3);
+}
+
 export async function writing({ article, command, requests, set }) {
   const page = await article('<p>On the <b>bank</b> of the river<span style="display:none">secret</span>.</p>' +
     '<textarea></textarea><div contenteditable="true"><em>First</em> <b>Second</b></div>');
