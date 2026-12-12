@@ -9,7 +9,7 @@ import { FloatingBubble } from "@features/translate/content/bubble";
 import { CaptionTranslator } from "./captions";
 import { HoverTranslator } from "./hover";
 import { cancelDrafts, inputUndoKey, undoInput, translateFocusedInput } from "@features/translate/content/inputBox";
-import { paragraphText, setTranslateUiText, shouldSkipElement, type ParaUnit } from "@features/translate/content/paragraphGrouper";
+import { isVisible, paragraphText, resetScanCaches, setTranslateUiText, shouldSkipElement, type ParaUnit } from "@features/translate/content/paragraphGrouper";
 import { Renderer } from "@features/translate/content/render";
 import { SelectionTranslator } from "@features/translate/content/selection";
 import { NativePageSession } from "./nativeSession";
@@ -294,10 +294,12 @@ export class TranslatorApp {
     if (!this.settings) return false;
     const settings = this.settings;
 
+    if (mode !== "auto") resetScanCaches();
     const fresh: ParaUnit[] = [];
     for (const unit of units) {
       if (!unit.block.isConnected || unit.block.dataset.lens) continue;
-      if ((mode === "sweep" || mode === "manual") && (unit.nodes.some(node => !unit.block.contains(node) || shouldSkipElement(node.parentElement)) ||
+      if (mode !== "auto" && (unit.nodes.some(node => !unit.block.contains(node) || !node.parentElement ||
+          shouldSkipElement(node.parentElement) || !isVisible(node.parentElement)) ||
           paragraphText(unit.nodes) !== unit.text)) continue;
       if (mode === "auto" && settings.sourceSkip && shouldSkipTranslation(unit.text, settings.targetLang)) continue;
       fresh.push(unit);

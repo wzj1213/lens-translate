@@ -44,3 +44,17 @@ it("does not skip an English sentence containing a Chinese name", () => {
   expect(shouldSkipTranslation("You can now install the new release of 星图 from the app store.", "简体中文")).toBe(false);
   expect(shouldSkipTranslation("关于 Chrome 内置翻译的常见问题", "简体中文")).toBe(true);
 });
+
+it("honors explicit line breaks between nested inline runs without breaking words", () => {
+  document.body.innerHTML = "<p>Build<br>tools<span><br>and</span><strong> pro<em>gram</em><br></strong>again</p>";
+  expect(collectUnits().map(unit => unit.text)).toEqual(["Build tools and program again"]);
+});
+
+it("does not read collapsed sections, inactive dialogs, SVG labels or content-visibility hidden children", () => {
+  document.body.innerHTML = '<details><summary>Summary</summary><p>Private details.</p></details>' +
+    '<dialog>Hidden form</dialog><svg><text>Chart text</text></svg>' +
+    '<p style="content-visibility:hidden">Other draft.</p>';
+  expect(collectUnits().map(unit => unit.text)).toEqual(["Summary"]);
+  document.querySelector("details")!.open = true;
+  expect(collectUnits().map(unit => unit.text)).toEqual(["Summary", "Private details."]);
+});

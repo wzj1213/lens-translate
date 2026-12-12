@@ -79,3 +79,18 @@ describe("Viewport translation", () => {
     expect(sent).toHaveLength(0);
   });
 });
+
+it("starts watching paragraphs only when their container becomes readable", async () => {
+  const details = document.createElement("details");
+  details.innerHTML = "<summary>Heading</summary><p>Show after opening.</p>";
+  document.body.append(details);
+  const p = details.querySelector("p")!;
+  await vi.advanceTimersByTimeAsync(550);
+  expect(io.nodes.has(p)).toBe(false);
+  details.open = true;
+  await vi.advanceTimersByTimeAsync(550);
+  expect(io.nodes.has(p)).toBe(true);
+  io.enter(p);
+  await vi.advanceTimersByTimeAsync(100);
+  expect(sent).toEqual([["Show after opening."]]);
+});

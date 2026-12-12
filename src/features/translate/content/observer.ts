@@ -10,7 +10,10 @@ export interface AutoTranslatorOptions {
 
 /** Hard ceiling on the debounce: a pass always runs within this window. */
 const MAX_WAIT_MS = 900;
-const WATCH = { childList: true, subtree: true, characterData: true };
+const WATCH: MutationObserverInit = {
+  childList: true, subtree: true, characterData: true, attributes: true,
+  attributeFilter: ["open", "hidden", "aria-hidden", "inert", "translate", "contenteditable"],
+};
 const RESCAN_DELAY_MS = 400;
 /** Past this many freshly-added subtrees a single full scan is the cheaper option. */
 const MAX_MUTATION_ROOTS = 40;
@@ -162,6 +165,10 @@ export class AutoTranslator {
     for (const { target, type, addedNodes, removedNodes } of mutations) {
       const parent = target instanceof Element ? target : target.parentElement;
       if (parent?.closest("[data-lens-ui]")) continue;
+      if (type === "attributes") {
+        if (parent) this.queueScan(parent);
+        continue;
+      }
       if (type === "characterData") {
         if (parent && !parent.closest("[data-lens]")) this.queueScan(parent);
         continue;

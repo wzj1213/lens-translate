@@ -134,7 +134,10 @@ export function shouldSkipElement(el: Element | null): boolean {
   if (el && !inReadingArea(el)) return true;
   let explicitTranslate = false;
   for (let cur = el; cur; cur = ancestor(cur)) {
-    if (SKIP_TAGS.has(cur.tagName)) return true;
+    if (SKIP_TAGS.has(cur.tagName.toUpperCase())) return true;
+    if (cur.tagName === "DETAILS" && !cur.hasAttribute("open") &&
+        !cur.querySelector(":scope > summary")?.contains(el)) return true;
+    if (cur.tagName === "DIALOG" && !cur.hasAttribute("open")) return true;
     if (cur.getAttribute("aria-hidden") === "true" || cur.hasAttribute("hidden") || cur.hasAttribute("inert")) return true;
     if (cur.classList.contains("notranslate")) return true;
     if (!explicitTranslate && cur.hasAttribute("translate")) {
@@ -189,7 +192,7 @@ function inLinkList(host: Element): boolean {
   return false;
 }
 
-function isVisible(el: Element): boolean {
+export function isVisible(el: Element): boolean {
   const top = el.ownerDocument.documentElement;
   const chain: Element[] = [];
   let cur: Element | null = el;
@@ -204,7 +207,7 @@ function isVisible(el: Element): boolean {
     }
     const style = getStyle(cur);
     if (style) {
-      if (style.display === "none" || style.visibility === "hidden" || style.visibility === "collapse") {
+      if (style.display === "none" || style.contentVisibility === "hidden" || style.visibility === "hidden" || style.visibility === "collapse") {
         result = false;
         break;
       }
@@ -290,7 +293,26 @@ export function groupParagraphs(
 
 /** Preserve author-supplied punctuation and spaces around inline markup. */
 export function paragraphText(nodes: Text[]): string {
-  return normalizeText(nodes.map(node => node.data).join(""));
+  let text = "";
+  let previous: Text | undefined;
+  for (const node of nodes) {
+    if (previous && !/\s$/.test(previous.data) && !/^\s/.test(node.data) && lineBreakBetween(previous, node)) text += " ";
+    text += node.data;
+    previous = node;
+  }
+  return normalizeText(text);
+}
+
+// Walk only the markup between adjacent text nodes, without cloning the
+// paragraph or treating ordinary inline styling as a word boundary.
+function lineBreakBetween(from: Text, to: Text): boolean {
+  if (from.nextSibling === to) return false;
+  const walker = document.createTreeWalker(from.getRootNode(), NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT);
+  walker.currentNode = from;
+  for (let item = walker.nextNode(); item && item !== to; item = walker.nextNode()) {
+    if (item instanceof Element && item.localName === "br") return true;
+  }
+  return false;
 }
 
 export function toUnit(block: HTMLElement, nodes: Text[]): ParaUnit | null {
