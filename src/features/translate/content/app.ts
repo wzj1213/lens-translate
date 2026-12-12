@@ -151,7 +151,7 @@ export class TranslatorApp {
     this.hover.key = settings.hoverKey;
     this.hover.setTargetLang(settings.targetLang);
     this.bar.setMode(settings.selectionMode);
-    applyTheme(settings.translationColor);
+    applyTheme(settings.translationColor, settings.theme);
     setTranslateUiText(settings.translateUiText);
     this.renderer.setTargetLang(settings.targetLang);
     this.selection.setTargetLang(settings.targetLang);
@@ -306,6 +306,7 @@ export class TranslatorApp {
       fresh.push(unit);
     }
     if (!fresh.length) return false;
+    injectStyles();
 
     const segments: Segment[] = fresh.map((unit) => {
       const id = createId("seg");

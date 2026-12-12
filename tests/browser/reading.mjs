@@ -110,6 +110,15 @@ function ink(node) {
 export async function contrast({ article, command, set, requests }) {
   const page = await article('<p style="color:#202020;background:white">Light reading.</p><div id="host"></div>');
   const host = page.locator("#host");
+  await page.evaluate(() => {
+    document.documentElement.dataset.theme = "custom";
+    const brand = document.createElement("p");
+    brand.id = "lens-style";
+    brand.hidden = true;
+    brand.textContent = "My own site";
+    document.body.append(brand);
+    document.head.replaceChildren();
+  });
   await host.evaluate(el => {
     const sheet = new CSSStyleSheet();
     sheet.replaceSync("p { background: #17181b; color: white } span { display: inline }");
@@ -125,6 +134,14 @@ export async function contrast({ article, command, set, requests }) {
   assert.equal(await dark.evaluate(node => getComputedStyle(node).display), "block");
   assert.equal(await host.evaluate(el => el.shadowRoot.adoptedStyleSheets.length), 2);
   const count = requests.length;
+  await page.emulateMedia({ colorScheme: "dark" });
+  for (const [theme, surface] of [["light", "#FFFFFF"], ["dark", "#1C1C1F"], ["system", "#1C1C1F"]]) {
+    await set({ theme });
+    await command(page, "REFRESH_SETTINGS");
+    assert.equal(await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue("--lens-srf").trim()), surface);
+    assert.equal(await page.locator("html").getAttribute("data-theme"), "custom");
+    assert.equal(await page.locator("#lens-style").textContent(), "My own site");
+  }
   for (const translationColor of ["green", "blue", "purple", "amber", "black"]) {
     await set({ translationColor });
     await command(page, "REFRESH_SETTINGS");

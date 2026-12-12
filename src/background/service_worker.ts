@@ -42,6 +42,9 @@ chrome.storage.onChanged.addListener((changes, area) => {
   if (area !== "local" || !changes[SETTINGS_KEY]) return;
   const settings = normalizeSettings(changes[SETTINGS_KEY].newValue);
   const previous = normalizeSettings(changes[SETTINGS_KEY].oldValue);
+  if (previous.theme !== settings.theme) {
+    void chrome.runtime.sendMessage({ type: "READER_THEME_CHANGED" }).catch(() => { /* no reader open */ });
+  }
   if (previous.cacheEnabled && !settings.cacheEnabled) cache.invalidateWrites();
   if (previous.apiKey !== settings.apiKey || !settings.consistentTerms || settings.maskSensitive !== previous.maskSensitive) {
     clearDocumentGuides();

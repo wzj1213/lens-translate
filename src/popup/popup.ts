@@ -1,9 +1,10 @@
+import { applyDocTheme } from "@shared/theme";
 import { TARGET_LANGUAGES } from "@shared/constants";
 import { applyI18n, t } from "@shared/i18n";
 import { editSettings, loadSettings } from "@shared/settings";
 import { isAutoOnFor, setAutoForHost } from "@shared/siteRules";
 import { selectionModeFor, selectionOrigin, setSelectionModeFor } from "@shared/selectionRules";
-import type { ContentCommand, DisplayMode, PageStatus, SelectionToolbarMode, Settings, ThemeMode } from "@shared/types";
+import type { ContentCommand, DisplayMode, PageStatus, SelectionToolbarMode, Settings } from "@shared/types";
 
 const statusEl = byId("status");
 
@@ -262,12 +263,6 @@ function hostFromUrl(url: string | undefined): string {
   } catch {
     return "";
   }
-}
-
-function applyDocTheme(theme: ThemeMode): void {
-  const root = document.documentElement;
-  if (theme === "light" || theme === "dark") root.setAttribute("data-theme", theme);
-  else root.removeAttribute("data-theme");
 }
 
 function byId(id: string): HTMLElement {

@@ -1,3 +1,4 @@
+import { applyDocTheme } from "@shared/theme";
 import { languageTag, nativeTranslate } from "@shared/nativeTranslator";
 import { DEFAULT_SETTINGS, PROVIDER_PRESETS, TARGET_LANGUAGES } from "@shared/constants";
 import { applyI18n, t } from "@shared/i18n";
@@ -386,12 +387,6 @@ function updateSetupHint(): void {
     showKey(false);
     clearModelChoices();
   }
-}
-
-function applyDocTheme(theme: ThemeMode): void {
-  const root = document.documentElement;
-  if (theme === "light" || theme === "dark") root.setAttribute("data-theme", theme);
-  else root.removeAttribute("data-theme");
 }
 
 function formatBytes(bytes: number): string {

@@ -1,5 +1,5 @@
 :root {
-  color-scheme: light dark;
+  color-scheme: light;
   --base: #f5f6f3;
   --surface: #fff;
   --stage: #e8ece8;
@@ -140,10 +140,9 @@ textarea::placeholder { color: var(--muted); }
   #ocrControls .row { gap: 6px; }
   #ocrControls button, #ocrControls select { padding-inline: 7px; font-size: 12px; }
 }
-@media (prefers-color-scheme: dark) {
-  :root {
-    --base: #18201f; --surface: #222b29; --stage: #141918; --ink: #f1f6f4;
-    --line: #414e4a; --muted: #b4c3be; --soft: #213d34; --accent: #80ddc1;
-    --action: #116b5c; --warning: #ffa78d; --highlight: #1c9a6a38;
-  }
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --base: #18201f; --surface: #222b29; --stage: #141918; --ink: #f1f6f4;
+  --line: #414e4a; --muted: #b4c3be; --soft: #213d34; --accent: #80ddc1;
+  --action: #116b5c; --warning: #ffa78d; --highlight: #1c9a6a38;
 }

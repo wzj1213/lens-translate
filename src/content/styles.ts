@@ -1,35 +1,37 @@
 import { COLOR_PRESETS } from "@shared/constants";
-import type { TranslationColor } from "@shared/types";
+import type { ThemeMode, TranslationColor } from "@shared/types";
 
-const STYLE_ID = "lens-style";
-
-/** 已注入的样式片段，按 key 去重 */
-const injected = new Set<string>();
-
-function styleEl(): HTMLStyleElement {
-  const found = document.getElementById(STYLE_ID) as HTMLStyleElement | null;
-  if (found) return found;
-  const el = document.createElement("style");
-  el.id = STYLE_ID;
-  // Marked as our own UI (not as translated content) so "restore original" and
-  // the DOM scanners skip it instead of stripping its marker.
-  el.dataset.lensUi = "style";
-  (document.head ?? document.documentElement).appendChild(el);
-  return el;
-}
+const injected = new Map<string, string>();
+let style: HTMLStyleElement | null = null;
+let theme: ThemeMode = "system";
 
 export function injectStyles(): void {
-  addStyles("base", BASE_CSS);
+  if (!injected.has("base")) injected.set("base", baseStyles(theme));
+  if (!style?.isConnected) install();
+}
+
+function install(): void {
+  // A site can replace its entire <head> on navigation. Retain our own
+  // reference and never append CSS to another element with the same id.
+  if (!style?.isConnected) {
+    style = document.createElement("style");
+    style.dataset.lensUi = "style";
+    (document.head ?? document.documentElement).appendChild(style);
+  }
+  style.textContent = [...injected.values()].join("\n");
 }
 
 export function addStyles(key: string, css: string): void {
-  if (injected.has(key)) return;
-  injected.add(key);
-  const el = styleEl();
-  el.textContent = `${el.textContent ?? ""}\n${css}`;
+  if (injected.get(key) === css && style?.isConnected) return;
+  injected.set(key, css);
+  install();
 }
 
-export function applyTheme(color: TranslationColor): void {
+export function applyTheme(color: TranslationColor, next: ThemeMode): void {
+  if (theme !== next) {
+    theme = next;
+    addStyles("base", baseStyles(theme));
+  } else injectStyles();
   const preset = COLOR_PRESETS[color] ?? COLOR_PRESETS.green;
   const root = document.documentElement.style;
   const [light, chroma, hue] = preset.ink;
@@ -191,7 +193,9 @@ export function styleTranslationRoot(block: HTMLElement): (() => void) | undefin
   };
 }
 
-const BASE_CSS = `
+function baseStyles(mode: ThemeMode): string {
+  const dark = mode === "system" ? "(prefers-color-scheme: dark)" : mode === "dark" ? "all" : "not all";
+  return `
 /* ============================================================================
    AI Bilingual Translator — content (injected into arbitrary pages)
    Ink + single accent (teal). Near-monochrome ink, ONE focal accent per surface;
@@ -231,7 +235,7 @@ const BASE_CSS = `
   --lens-ease: cubic-bezier(0.2, 0, 0, 1);
 }
 
-@media (prefers-color-scheme: dark) {
+@media ${dark} {
   :root {
     --lens-srf: #1C1C1F;
     --lens-srf-2: #141416;
@@ -495,7 +499,7 @@ ${TRANSLATION_CSS}
 /* ============================================================================
    Dark mode — accent-fill split + FAB stays the high-contrast paper anchor.
    ============================================================================ */
-@media (prefers-color-scheme: dark) {
+@media ${dark} {
   /* Selection mark uses an accent FILL: keep #0F766E + white text. */
   .lens-selection-bubble-mark { background: #0F766E; color: #FFFFFF; }
 
@@ -537,3 +541,4 @@ ${TRANSLATION_CSS}
   .lens-bubble-wrap { right: 12px; bottom: 70px; }
 }
 `;
+}

@@ -78,6 +78,12 @@ export async function reader({ browser, base, requests, set }) {
   assert.equal(requests.length, 2);
   await page.setViewportSize({ width: 350, height: 800 });
   await page.emulateMedia({ colorScheme: "dark" });
+  const scheme = () => page.evaluate(() => getComputedStyle(document.documentElement).colorScheme);
+  await until(async () => await scheme() === "dark");
+  await set({ theme: "light" });
+  await until(async () => await scheme() === "light");
+  await set({ theme: "system" });
+  await until(async () => await scheme() === "dark");
   await page.evaluate(async png => {
     const file = new File([await (await fetch(png)).blob()], "image.png", { type: "image/png" });
     const data = new DataTransfer();

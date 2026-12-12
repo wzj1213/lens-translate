@@ -1,3 +1,5 @@
+import { applyDocTheme } from "@shared/theme";
+import type { ThemeMode } from "@shared/types";
 import type { PDFDocumentProxy } from "pdfjs-dist";
 import { getPageSettings } from "@shared/pageClient";
 import { applyI18n, t } from "@shared/i18n";
@@ -29,6 +31,27 @@ let pasted = false;
 let retry: (() => void) | undefined;
 
 applyI18n();
+const systemTheme = matchMedia("(prefers-color-scheme: dark)");
+let theme: ThemeMode = "system";
+function paintTheme(): void {
+  applyDocTheme(theme === "system" ? systemTheme.matches ? "dark" : "light" : theme);
+}
+paintTheme();
+systemTheme.addEventListener("change", paintTheme);
+let revision = 0;
+async function refreshTheme(): Promise<void> {
+  const current = ++revision;
+  const settings = await getPageSettings().catch(() => null);
+  if (settings && revision === current) {
+    theme = settings.theme;
+    paintTheme();
+  }
+}
+void refreshTheme();
+window.addEventListener("focus", refreshTheme);
+chrome.runtime.onMessage.addListener(message => {
+  if (message?.type === "READER_THEME_CHANGED") void refreshTheme();
+});
 document.documentElement.lang = chrome.i18n.getUILanguage();
 result.dataset.empty = t("readerResultPlaceholder");
 el("shortcut").textContent = /Mac/.test(navigator.platform) ? "⌘ O  ·  ⌘ V" : "Ctrl + O  ·  Ctrl + V";
