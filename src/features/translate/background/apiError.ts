@@ -7,6 +7,21 @@ export interface ApiError extends Error {
   retryable?: boolean;
 }
 
+/** A smaller group can fit an output limit or simplify malformed batch JSON. */
+export class BatchOutputError extends Error {}
+
+/** A provider returned a successful HTTP status but described a failure in the body. */
+export function embeddedFailure(code: string, detail: string | undefined, apiKey: string): ApiError {
+  const error: ApiError = new Error(detail ? sanitizeSecrets(detail, apiKey).slice(0, 300) : t("errStream"));
+  if (/invalid_api_key|authentication_error|unauthorized/i.test(code)) error.status = 401;
+  else if (/insufficient_quota|billing_error/i.test(code)) error.status = 402;
+  else if (/permission_error|forbidden/i.test(code)) error.status = 403;
+  else if (/model_not_found/i.test(code)) error.status = 404;
+  else if (/rate_limit|too_many_requests/i.test(code)) error.status = 429;
+  else error.retryable = /overloaded|server_error|temporarily_unavailable/i.test(code);
+  return error;
+}
+
 export interface ParsedApiError {
   message: string;
   type: string;

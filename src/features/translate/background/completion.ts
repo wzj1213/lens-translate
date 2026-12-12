@@ -1,6 +1,6 @@
 import { t } from "@shared/i18n";
 import { extractTextContent } from "@shared/looseJson";
-import { sanitizeSecrets, type ApiError } from "./apiError";
+import { BatchOutputError, embeddedFailure } from "./apiError";
 
 interface Completion {
   choices?: Array<{
@@ -19,15 +19,13 @@ function checkResponse(data: Completion, apiKey: string): void {
   const error = data?.error;
   if (error || data?.type === "error") {
     const detail = typeof error === "string" ? error : error?.message;
-    const code = typeof error === "object" ? error?.type || error?.code : "";
-    const failure: ApiError = new Error(detail ? sanitizeSecrets(detail, apiKey).slice(0, 300) : t("errStream"));
-    failure.retryable = Boolean(code && /overloaded|rate_limit|server_error|temporarily_unavailable/i.test(code));
-    throw failure;
+    const code = typeof error === "object" ? [error?.code, error?.type].join(" ") : "";
+    throw embeddedFailure(code, typeof detail === "string" ? detail : undefined, apiKey);
   }
   const choice = data?.choices?.[0];
   const reason = choice?.finish_reason ?? data?.delta?.stop_reason ?? data?.stop_reason;
   if (reason === "length" || reason === "max_tokens" || reason === "model_context_window_exceeded") {
-    throw new Error(t("errTruncated"));
+    throw new BatchOutputError(t("errTruncated"));
   }
   if (choice?.message?.refusal || reason === "content_filter" || reason === "refusal") {
     throw new Error(t("errRefused"));
@@ -58,6 +56,7 @@ export async function readCompletion(
 
   const reader = response.body.getReader();
   const decoder = new TextDecoder("utf-8", { fatal: true });
+  let bytes = 0;
   let full = "";
   let pending = "";
   let format: "stream" | "json" | undefined;
@@ -109,8 +108,15 @@ export async function readCompletion(
     while (!eof) {
       const { done, value } = await reader.read();
       eof = done;
+      // Ordinary replies are a few KB. Do not retain unbounded gateway pages,
+      // malformed JSON or streams of keepalives until the request expires.
+      bytes += value?.byteLength ?? 0;
+      if (bytes > 4 * 1024 * 1024) throw new Error(t("errStream"));
       pending += decoder.decode(value, { stream: !done });
-      if (!format && pending.trimStart()) format = /^[\[{"]/.test(pending.trimStart()) ? "json" : "stream";
+      if (!format && pending.trimStart()) {
+        if (pending.trimStart().startsWith("<")) throw new Error(t("errStream"));
+        format = /^[\[{"]/.test(pending.trimStart()) ? "json" : "stream";
+      }
       if (format !== "stream") continue;
       let start = 0;
       for (let i = 0; i < pending.length; i++) {

@@ -7,7 +7,7 @@ import { getRetryDelayMs, isRetryable, type ApiErrorLike } from "@shared/retry";
 import { loadSettings, publicSettings } from "@shared/settings";
 import type { PageContext, PortOutbound, Segment, Settings, TranslatedItem } from "@shared/types";
 import { createId, normalizeText, toUserMessage } from "@shared/util";
-import { sanitizeSecrets } from "@features/translate/background/apiError";
+import { BatchOutputError, sanitizeSecrets } from "@features/translate/background/apiError";
 import type { PersistentCache } from "@features/translate/background/persistentCache";
 import { parseGlossary } from "@shared/prompt";
 import { requestDocumentGuide, requestTranslation, type DocumentGuide } from "@features/translate/background/translator";
@@ -333,6 +333,13 @@ export class TranslationSession {
     }
   }
 
+  private retrySmaller(items: PendingItem[]): void {
+    const size = Math.max(1, Math.ceil(items.length / 2));
+    for (let i = 0; i < items.length; i += size) {
+      this.queue.push({ id: createId("job"), items: items.slice(i, i + size), attempt: 1 });
+    }
+  }
+
   private async processJob(job: Job): Promise<void> {
     if (this.cancelled) return;
     const settings = this.settings!;
@@ -382,10 +389,7 @@ export class TranslationSession {
         // The provider returned valid JSON but omitted one or more rows.
         // Give just those rows one more chance, in smaller groups.
         requeued = true;
-        const size = Math.max(1, Math.ceil(missing.length / 2));
-        for (let i = 0; i < missing.length; i += size) {
-          this.queue.push({ id: createId("job"), items: missing.slice(i, i + size), attempt: 1 });
-        }
+        this.retrySmaller(missing);
       } else {
         this.postFailed(missing.flatMap(item => item.fanoutIds), t("errMissingItems"));
       }
@@ -407,6 +411,13 @@ export class TranslationSession {
       const limited = throttled(failure);
       if (serviceRejected(failure) || (limited && job.attempt >= MAX_ATTEMPTS - 1)) {
         this.fatal(safeMessage, true);
+        return;
+      }
+      // Never recursively split a broken provider's replies or retry a
+      // single-item format failure. Already delivered IDs stay out of the job.
+      if (error instanceof BatchOutputError && !job.attempt && job.items.length > 1) {
+        requeued = true;
+        this.retrySmaller(remaining);
         return;
       }
       if (job.attempt < MAX_ATTEMPTS - 1 && (isRetryable(failure) || (done.size && !job.attempt))) {

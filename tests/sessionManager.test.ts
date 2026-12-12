@@ -156,3 +156,42 @@ it("omits site and title when contextual requests are disabled", async () => {
   expect(bodies.length).toBe(1);
   expect(bodies[0]).not.toMatch(/private\.test|Private reading/);
 });
+
+it.each([
+  { choices: [{ finish_reason: "length" }] },
+  { choices: [{ message: { content: "{broken" } }] },
+  { content: [{ text: "Partial" }], stop_reason: "max_tokens" },
+])("repairs unusable multi-row responses once in smaller requests", async payload => {
+  const { session, calls, messages } = setup((rows, index) => index === 1 ? Response.json(payload) : reply(rows));
+  await session.start(items);
+  await vi.waitFor(() => expect(messages.at(-1)).toMatchObject({ type: "SESSION_COMPLETE", completed: 4, failed: 0 }));
+  expect(calls.map(rows => rows.length)).toEqual([3, 2, 1]);
+});
+
+it("never re-requests a completed row after a streamed token limit", async () => {
+  const frame = (choice: unknown) => "data: " + JSON.stringify({ choices: [choice] }) + "\n\n";
+  const { session, calls, messages } = setup((rows, index) => index === 1
+    ? new Response(frame({ delta: { content: '{"items":[{"id":"1","translated":"First."},' } }) +
+      frame({ finish_reason: "length" })) : reply(rows));
+  await session.start(items);
+  await vi.waitFor(() => expect(messages.at(-1)).toMatchObject({ type: "SESSION_COMPLETE", completed: 4, failed: 0 }));
+  expect(calls.slice(1).flatMap(rows => rows.map(r => r.text))).toEqual(["Second example.", "Third example."]);
+});
+
+it("limits repair of repeated format errors and does not split explicit refusals", async () => {
+  for (const refused of [false, true]) {
+    const { session, calls, messages } = setup(() => Response.json({
+      choices: [refused ? { finish_reason: "content_filter" } : { message: { content: "bad json" } }],
+    }));
+    await session.start(items);
+    await vi.waitFor(() => expect(messages.at(-1)).toMatchObject({ type: "SESSION_COMPLETE", completed: 0, failed: 4 }));
+    expect(calls.length).toEqual(refused ? 1 : 3);
+  }
+});
+
+it("treats error frames with exhausted quota as a service-wide failure", async () => {
+  const { session, calls, messages } = setup(() => Response.json({ error: { code: "insufficient_quota" } }));
+  await session.start(longPage);
+  await vi.waitFor(() => expect(messages.at(-1)).toMatchObject({ type: "FATAL_ERROR", retryPending: true }));
+  expect(calls).toHaveLength(1);
+});

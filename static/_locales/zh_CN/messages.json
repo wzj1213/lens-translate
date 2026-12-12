@@ -947,5 +947,11 @@
   },
   "readerHotkey": {
     "message": "翻译文字（Ctrl/⌘ + Enter）"
+  },
+  "errTimeout": {
+    "message": "翻译请求超时。请检查网络或在设置中增加请求超时时间。"
+  },
+  "errBatchFormat": {
+    "message": "模型未按要求返回 JSON 格式的译文。请更换模型或调小每批段落数。"
   }
 }

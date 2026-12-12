@@ -1,3 +1,4 @@
+import { t } from "@shared/i18n";
 import { readCompletion } from "./completion";
 import { protectMessages } from "@shared/privacy";
 import { normalizeEndpoint, validateEndpointUrl } from "@shared/endpoint";
@@ -5,7 +6,7 @@ import { normalizeTranslatedItems, parseLooseJson } from "@shared/looseJson";
 import { buildBatchMessages, buildSingleMessages, toAnthropicMessages, type ChatMessage } from "@shared/prompt";
 import { createItemScanState, scanCompletedItems } from "@shared/streamItems";
 import type { PageContext, Segment, Settings, TranslatedItem } from "@shared/types";
-import { toApiError, type ApiError } from "@features/translate/background/apiError";
+import { BatchOutputError, toApiError, type ApiError } from "@features/translate/background/apiError";
 
 // Anthropic Messages API version pin. The request also carries
 // `anthropic-dangerous-direct-browser-access: true` so the API accepts the call
@@ -95,7 +96,7 @@ function buildRequestBody(
 }
 
 function timeoutError(): ApiError {
-  const error = new Error("API request timed out.") as ApiError;
+  const error = new Error(t("errTimeout")) as ApiError;
   error.retryable = true;
   return error;
 }
@@ -210,15 +211,16 @@ export async function requestTranslation(
     let rest: TranslatedItem[] = [];
     try {
       rest = resolve(normalizeTranslatedItems(parseLooseJson(content), allowed), privacy);
-    } catch (error) {
+    } catch {
       // Malformed tail (truncated by max_tokens, trailing prose). Anything the
       // stream already produced is still good — only fail if nothing arrived.
-      if (!delivered.length) throw error;
+      if (!delivered.length) {
+        if (!content.trim()) throw new Error(t("errStream"));
+        throw new BatchOutputError(t("errBatchFormat"));
+      }
     }
     const out = [...delivered, ...rest];
-    if (!out.length) {
-      throw new Error("Could not parse a translation from the response. Check the endpoint and protocol.");
-    }
+    if (!out.length) throw new BatchOutputError(t("errBatchFormat"));
     return out;
   } catch (error) {
     if (abort.timedOut()) throw timeoutError();
@@ -254,7 +256,7 @@ export async function requestTranslationStream(
     const raw = await readCompletion(response, settings.apiKey, privacy.masked ? undefined : onDelta);
     const translated = privacy.restore(raw, context?.sentence ? text + "\n" + context.sentence : text);
     if (privacy.masked && translated) onDelta(translated);
-    if (!translated) throw new Error("The model returned an empty translation.");
+    if (!translated) throw new Error(t("errStream"));
     return translated;
   } catch (error) {
     if (abort.timedOut()) throw timeoutError();

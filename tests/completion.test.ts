@@ -56,3 +56,23 @@ describe("Provider responses", () => {
     await expect(readCompletion(stream(frame("a") + "\n\ndata: {"), "")).rejects.toThrow("errStream");
   });
 });
+
+it.each([
+  ["invalid_api_key", 401], ["insufficient_quota", 402], ["rate_limit_exceeded", 429],
+  ["permission_error", 403], ["model_not_found", 404],
+])("recognizes provider error %s independently of the HTTP status", async (code, status) => {
+  const error = { message: "Denied test-secret", type: "generic_error", code };
+  await expect(readCompletion(Response.json({ error }), "test-secret")).rejects.toMatchObject({
+    message: "Denied [redacted]", status,
+  });
+});
+
+it("interrupts oversized streams and rejects HTML gateway pages", async () => {
+  const cancel = vi.fn();
+  const body = new ReadableStream({ start(controller) {
+    controller.enqueue(new Uint8Array(4 * 1024 * 1024 + 1));
+  }, cancel });
+  await expect(readCompletion(new Response(body), "")).rejects.toThrow("errStream");
+  expect(cancel).toHaveBeenCalledOnce();
+  await expect(readCompletion(stream(" <html><title>Sign in</title>"), "")).rejects.toThrow("errStream");
+});

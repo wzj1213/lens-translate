@@ -947,5 +947,11 @@
   },
   "readerHotkey": {
     "message": "Translate text (Ctrl/⌘ + Enter)"
+  },
+  "errTimeout": {
+    "message": "The translation request timed out. Check your connection or increase the timeout in settings."
+  },
+  "errBatchFormat": {
+    "message": "The model did not return translations in the required JSON format. Try a different model or a smaller batch."
   }
 }
