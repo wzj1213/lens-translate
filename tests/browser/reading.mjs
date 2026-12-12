@@ -1,0 +1,94 @@
+import assert from "node:assert/strict";
+import { until } from "./fixtures.mjs";
+
+const rows = count => Array.from({ length: count }, (_, index) => "<p>The sky above the sea, page " + index + ".</p>").join("");
+const translation = '[data-lens-ui="tr"]:not(.lens-pending)';
+
+export async function longPage({ article, command, requests }) {
+  const page = await article("<p>这里是中文。</p>".repeat(60) + rows(1300));
+  await command(page, "TRANSLATE_PAGE");
+  await until(async () => !(await command(page, "GET_STATUS")).busy, 30000);
+  assert.equal(await page.locator(translation).count(), 1300);
+  const sent = requests.flatMap(({ payload }) => payload.items.map(row => row.text));
+  assert.equal(sent.length, 1300);
+  assert.equal(new Set(sent).size, 1300);
+  assert.ok(sent.every(text => text.startsWith("The sky")));
+  await command(page, "RESTORE_ORIGINAL");
+  assert.equal(await page.locator("[data-lens]").count(), 0);
+}
+
+export async function recovery({ article, command, requests, set }) {
+  await set({ maxConcurrency: 1 });
+  const page = await article("<p>Service denied on this page.</p>" + rows(169));
+  await command(page, "TRANSLATE_PAGE");
+  await until(async () => (await command(page, "GET_STATUS")).failed === 170);
+  assert.equal(requests.length, 1);
+  await command(page, "RETRY_FAILED");
+  await until(async () => (await command(page, "GET_STATUS")).translated === 170);
+  assert.equal(await page.locator(".lens-error, .lens-pending").count(), 0);
+}
+
+export async function dynamic({ article, command, requests, set }) {
+  const page = await article("<p>First sentence.</p><div style='height:3500px'></div><p>Offscreen sentence.</p>");
+  const first = page.locator("p").first();
+  await set({ autoTranslateEnabled: true, displayMode: "replace" });
+  await first.locator(translation).waitFor();
+  assert.equal(requests.length, 1);
+  await first.evaluate(node => { node.firstChild.data = "New sentence."; });
+  await until(async () => await first.innerText() === "OK New sentence.");
+  await command(page, "RESTORE_ORIGINAL");
+  assert.equal((await command(page, "GET_STATUS")).autoPaused, true);
+  assert.equal(await first.innerText(), "New sentence.");
+  await command(page, "RESUME_AUTO");
+  await first.locator(translation).waitFor();
+  const last = page.locator("p").last();
+  await last.scrollIntoViewIfNeeded();
+  await last.locator(translation).waitFor();
+  await set({ targetLang: "日本語" });
+  await last.locator(translation + "[lang=ja]").waitFor();
+  assert.equal(await first.innerText(), "New sentence.");
+  await command(page, "STOP_TRANSLATION");
+  assert.equal((await command(page, "GET_STATUS")).autoPaused, true);
+}
+
+export async function writing({ article, command, requests, set }) {
+  const page = await article('<p>On the <b>bank</b> of the river<span style="display:none">secret</span>.</p>' +
+    '<textarea></textarea><div contenteditable="true"><em>First</em> <b>Second</b></div>');
+  await page.locator("p").hover();
+  await page.keyboard.press("Alt");
+  await page.locator(translation).waitFor();
+  await page.locator("p").hover();
+  await page.keyboard.press("Alt");
+  await page.locator(translation).waitFor({ state: "detached" });
+  const selectWord = async () => {
+    await page.locator("p b").dblclick();
+    await page.locator(".lens-selbar-btn").click();
+    await page.locator(".lens-panel-result:not(.is-loading)").waitFor();
+    await page.keyboard.press("Escape");
+  };
+  await selectWord();
+  assert.equal(requests.at(-1).payload.sentence, "On the bank of the river");
+  await set({ includeContext: false });
+  await command(page, "REFRESH_SETTINGS");
+  await selectWord();
+  assert.equal(requests.at(-1).text.trim(), "bank");
+  assert.doesNotMatch(requests.at(-1).raw, /river|page title|secret/);
+
+  const field = page.locator("textarea");
+  await field.fill("First line.\n\nSecond line.");
+  await command(page, "TRANSLATE_INPUT");
+  await until(async () => (await field.inputValue()).startsWith("OK "));
+  await page.keyboard.press("Escape");
+  assert.equal(await field.inputValue(), "First line.\n\nSecond line.");
+  await field.fill("Slow response");
+  await command(page, "TRANSLATE_INPUT");
+  await until(() => requests.at(-1).text === "Slow response");
+  await field.fill("Keep this edit.");
+  const editor = page.locator("[contenteditable]");
+  await editor.click();
+  await command(page, "TRANSLATE_INPUT");
+  await until(async () => await editor.innerText() === "OK First Second");
+  await page.keyboard.press("Escape");
+  assert.equal(await editor.innerHTML(), "<em>First</em> <b>Second</b>");
+  assert.equal(await field.inputValue(), "Keep this edit.");
+}
