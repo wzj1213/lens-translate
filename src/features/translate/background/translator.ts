@@ -46,7 +46,7 @@ function assertValidEndpoint(endpoint: string): void {
   if (!check.ok) throw new Error(check.reason);
 }
 
-function authHeaders(settings: Settings): Record<string, string> {
+export function authHeaders(settings: Pick<Settings, "protocol" | "apiKey">): Record<string, string> {
   const headers: Record<string, string> = { "Content-Type": "application/json" };
   if (settings.protocol === "anthropic") {
     if (settings.apiKey) headers["x-api-key"] = settings.apiKey;

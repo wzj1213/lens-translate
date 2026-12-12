@@ -1,3 +1,4 @@
+import { listModels } from "./models";
 import { bubblePosition, pageAction } from "./pageSettings";
 import { SETTINGS_KEY } from "@shared/constants";
 import { containsContact } from "@shared/privacy";
@@ -122,6 +123,12 @@ chrome.runtime.onMessage.addListener((message: RuntimeRequest, sender, sendRespo
   if (!sender.url?.startsWith(chrome.runtime.getURL(""))) return false;
   if (message?.type === "CLAIM_IMAGE") {
     claimImage(message.key, message.id).then(ok => sendResponse({ ok })).catch(() => sendResponse({ ok: false }));
+    return true;
+  }
+  if (message?.type === "LIST_MODELS") {
+    listModels(message.settings)
+      .then(models => sendResponse({ ok: true, models }))
+      .catch(error => sendResponse({ ok: false, error: sanitizeSecrets(toUserMessage(error), message.settings.apiKey) }));
     return true;
   }
   if (message?.type === "TEST_CONNECTION") {

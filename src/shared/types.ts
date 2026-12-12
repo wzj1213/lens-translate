@@ -21,6 +21,8 @@ export type ProviderId =
   | "zhipu"
   | "siliconflow"
   | "gemini"
+  | "ollama"
+  | "lmstudio"
   | "custom";
 
 export interface SiteRule {
@@ -178,6 +180,7 @@ export interface CacheStatsResponse {
 
 /** One-shot messages sent to the service worker via chrome.runtime.sendMessage. */
 export type RuntimeRequest =
+  | { type: "LIST_MODELS"; settings: Pick<Settings, "protocol" | "endpoint" | "apiKey"> }
   | { type: "TEST_CONNECTION"; settings: Partial<Settings> }
   | { type: "CLAIM_IMAGE"; key: string; id: string }
   | { type: "PAGE_SETTINGS"; action: PageAction }

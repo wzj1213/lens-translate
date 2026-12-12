@@ -50,6 +50,20 @@ export const DEFAULT_SETTINGS: Settings = {
 };
 
 export const PROVIDER_PRESETS: Record<Exclude<ProviderId, "custom">, ProviderPreset> = {
+  ollama: {
+    id: "ollama",
+    name: "Ollama",
+    protocol: "openai",
+    endpoint: "http://localhost:11434/v1",
+    models: [],
+  },
+  lmstudio: {
+    id: "lmstudio",
+    name: "LM Studio",
+    protocol: "openai",
+    endpoint: "http://localhost:1234/v1",
+    models: [],
+  },
   openai: {
     id: "openai",
     name: "OpenAI",

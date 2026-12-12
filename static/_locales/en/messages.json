@@ -804,5 +804,14 @@
   },
   "resumeAuto": {
     "message": "Resume on this page"
+  },
+  "invalidEndpoint": {
+    "message": "Enter an HTTP or HTTPS API address without embedded credentials."
+  },
+  "modelsEmpty": {
+    "message": "No models were listed. Load a model in the service or enter its ID manually."
+  },
+  "modelsFailed": {
+    "message": "Couldn’t load models. Check the service or enter a model ID manually."
   }
 }

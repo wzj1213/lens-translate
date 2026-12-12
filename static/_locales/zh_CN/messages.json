@@ -804,5 +804,14 @@
   },
   "resumeAuto": {
     "message": "恢复本页自动翻译"
+  },
+  "invalidEndpoint": {
+    "message": "请填写 HTTP 或 HTTPS 接口地址，密钥请单独填入 API Key。"
+  },
+  "modelsEmpty": {
+    "message": "服务没有返回可选模型，请先在服务端加载模型，或手动填写模型 ID。"
+  },
+  "modelsFailed": {
+    "message": "无法读取列表，请检查服务，或手动填写模型 ID。"
   }
 }
