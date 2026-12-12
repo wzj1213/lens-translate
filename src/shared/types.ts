@@ -134,6 +134,8 @@ export type ContentCommand =
   | "TRANSLATE_PAGE"
   | "TOGGLE_PAGE"
   | "TRANSLATE_SELECTION"
+  | "RETRY_FAILED"
+  | "RESUME_AUTO"
   | "RESTORE_ORIGINAL"
   | "STOP_TRANSLATION"
   | "TOGGLE_AUTO"
@@ -148,6 +150,9 @@ export interface PageStatus {
   active: boolean;
   captions?: boolean;
   translated: number;
+  failed: number;
+  pending: number;
+  autoPaused: boolean;
   busy: boolean;
   auto: boolean;
   displayMode: DisplayMode;

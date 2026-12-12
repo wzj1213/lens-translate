@@ -699,5 +699,11 @@
   },
   "nativePackFailed": {
     "message": "Chrome could not load this language pack. Check your connection and try again, or select a configured model in Settings."
+  },
+  "toastPaused": {
+    "message": "Translation stopped. Auto-translation is paused on this page."
+  },
+  "toastRestoredPaused": {
+    "message": "Original restored. Translate again to resume auto-translation."
   }
 }

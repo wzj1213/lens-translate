@@ -1,5 +1,5 @@
 import { SESSION_PORT_NAME } from "@shared/messaging";
-import type { PortOutbound, PublicSettings, Segment } from "@shared/types";
+import type { PortOutbound, Segment } from "@shared/types";
 import { ensureExtensionContext } from "@content/env";
 import type { Renderer } from "@features/translate/content/render";
 
@@ -12,7 +12,6 @@ export interface SessionHandlers {
   /** The port died before the run finished (service worker restart, reload). */
   onDropped(): void;
   onFatal(message: string): void;
-  onSettings(settings: PublicSettings): void;
 }
 
 /** Client side of a page-translation session: drives the renderer via the SW port. */
@@ -55,6 +54,7 @@ export class PageSession {
   }
 
   cancel(): void {
+    if (this.finished) return;
     // Mark finished BEFORE tearing down: a disconnect that races in afterwards
     // must not be reported as "dropped" and re-submitted — the user said stop.
     this.finished = true;
@@ -73,9 +73,9 @@ export class PageSession {
   }
 
   private onMessage(message: PortOutbound): void {
+    if (this.finished) return;
     switch (message.type) {
       case "SESSION_STARTED":
-        this.handlers.onSettings(message.settings);
         break;
       case "TRANSLATION_RESULT":
         for (const item of message.items) this.queueWrite(item.id, item.translated);
@@ -103,6 +103,7 @@ export class PageSession {
         this.handlers.onCancelled();
         break;
       case "FATAL_ERROR":
+        this.flush();
         this.finished = true;
         this.teardown();
         this.handlers.onFatal(message.message);
@@ -122,6 +123,8 @@ export class PageSession {
   }
 
   private teardown(): void {
+    this.writes.clear();
+    this.errors.clear();
     if (this.port) {
       try {
         this.port.disconnect();
@@ -135,11 +138,13 @@ export class PageSession {
 
   private queueWrite(id: string, text: string): void {
     if (!text) return;
+    this.errors.delete(id);
     this.writes.set(id, text);
     this.scheduleFlush();
   }
 
   private queueError(id: string, message: string): void {
+    if (this.writes.has(id)) return;
     this.errors.set(id, message);
     this.scheduleFlush();
   }

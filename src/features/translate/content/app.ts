@@ -4,7 +4,7 @@ import { SETTINGS_KEY } from "@shared/constants";
 import { shouldSkipTranslation } from "@shared/langDetect";
 import { loadSettings, normalizeSettings, saveSettings } from "@shared/settings";
 import { isAutoOnFor, setAutoForHost } from "@shared/siteRules";
-import type { ContentCommand, PageStatus, PublicSettings, Segment, Settings } from "@shared/types";
+import type { ContentCommand, PageStatus, Segment, Settings } from "@shared/types";
 import { createId } from "@shared/util";
 import { collectPrioritized } from "@features/translate/content/collect";
 import { ensureExtensionContext, formatContentError, isTopFrame } from "@content/env";
@@ -35,7 +35,7 @@ const isUserInitiated = (mode: SubmitMode): boolean => mode !== "auto";
 
 export class TranslatorApp {
   private settings: Settings | null = null;
-  private readonly renderer = new Renderer();
+  private readonly renderer = new Renderer(block => this.auto.refresh(block));
   private readonly captions = new CaptionTranslator();
   private readonly hover = new HoverTranslator();
   private sampleUrl = "";
@@ -59,6 +59,8 @@ export class TranslatorApp {
   private sessionMode: SubmitMode = "manual";
   private busy = false;
   private autoActive = false;
+  private autoPaused = false;
+  private settingsRevision = 0;
   private resubmits = 0;
   /** A finite snapshot keeps manual translation linear even on infinite-scroll pages. */
   private remaining: ParaUnit[] = [];
@@ -86,14 +88,16 @@ export class TranslatorApp {
   // in-flight network work and keep all listeners/observers alive for restore.
   private readonly onPageHide = (event: PageTransitionEvent): void => {
     hideToast();
-    this.session?.cancel();
-    if (event.persisted) return;
+    this.stopSession();
     this.auto.disable();
     this.autoActive = false;
+    this.hover.clear();
+    this.selection.cancel();
+    this.captions.stop();
+    if (event.persisted) return;
     this.bar.destroy();
     this.selection.destroy();
     this.hover.destroy();
-    this.captions.stop();
     document.removeEventListener("keydown", inputUndoKey, true);
     this.bubble.unmount();
     chrome.storage.onChanged.removeListener(this.onSettingsChanged);
@@ -114,23 +118,38 @@ export class TranslatorApp {
    */
   private readonly onVisibilityChange = (): void => {
     this.syncAuto();
+    if (!isPageVisible() && this.sessionMode === "auto" && this.busy) this.stopSession();
   };
 
   private loadAndApply(): Promise<void> {
+    const revision = ++this.settingsRevision;
     return loadSettings()
-      .then((settings) => this.applySettings(settings))
+      .then(settings => { if (revision === this.settingsRevision) this.applySettings(settings); })
       .catch(() => undefined);
   }
 
   private applySettings(settings: Settings): void {
-    if (this.settings && (settings.engine !== this.settings.engine || settings.endpoint !== this.settings.endpoint)) {
-      this.stopSession();
-      this.selection.cancel();
+    const prev = this.settings;
+    const auto = isAutoOnFor(settings, location.hostname);
+    if (auto !== this.autoWanted()) {
+      this.autoPaused = false;
+      if (!auto && this.sessionMode === "auto") this.stopSession();
     }
-    if (this.settings && (settings.engine !== this.settings.engine || settings.targetLang !== this.settings.targetLang || settings.endpoint !== this.settings.endpoint ||
-        settings.model !== this.settings.model || settings.glossary !== this.settings.glossary)) {
+    // Keep a page in one language, from one service and one privacy policy.
+    // Cosmetic changes, including display mode, reuse existing translations.
+    if (prev && (prev.engine !== settings.engine || prev.targetLang !== settings.targetLang ||
+        prev.endpoint !== settings.endpoint || prev.model !== settings.model || prev.protocol !== settings.protocol ||
+        prev.glossary !== settings.glossary || prev.maskSensitive !== settings.maskSensitive ||
+        prev.consistentTerms !== settings.consistentTerms || prev.sourceSkip !== settings.sourceSkip ||
+        prev.translateUiText !== settings.translateUiText)) {
+      this.auto.disable();
+      this.autoActive = false;
+      this.stopSession();
+      this.renderer.restoreAll();
+      this.selection.cancel();
       this.captions.stop();
       this.hover.clear();
+      this.sample = "";
     }
     this.settings = settings;
     this.hover.key = settings.hoverKey;
@@ -150,7 +169,6 @@ export class TranslatorApp {
     if (isTopFrame() && settings.floatingBubbleEnabled) this.bubble.mount();
     else this.bubble.unmount();
 
-    this.bubble.setAutoEnabled(this.autoWanted());
     this.syncAuto();
   }
 
@@ -160,7 +178,9 @@ export class TranslatorApp {
   }
 
   private syncAuto(): void {
-    const active = this.autoWanted() && isPageVisible();
+    const enabled = this.autoWanted() && !this.autoPaused;
+    this.bubble.setAutoEnabled(enabled);
+    const active = enabled && isPageVisible();
     if (active && !this.autoActive) {
       this.autoActive = true;
       this.auto.enable();
@@ -189,12 +209,23 @@ export class TranslatorApp {
       case "TRANSLATE_SELECTION":
         if (!this.selection.translateCurrentSelection()) showToast(this.text("toastNoText"), "info", 2200);
         return {};
+      case "RESUME_AUTO":
+        this.autoPaused = false;
+        this.syncAuto();
+        return {};
+      case "RETRY_FAILED":
+        if (this.busy || !this.settings) return {};
+        this.waveOffset = 0;
+        this.remaining = this.renderer.takeFailed();
+        this.continueSweep("manual");
+        return {};
       case "RESTORE_ORIGINAL":
         this.restoreOriginal();
         return {};
       case "STOP_TRANSLATION":
+        this.pauseAuto();
         this.stopSession();
-        showToast(this.text("toastStopped"), "info", 2500);
+        showToast(this.text(this.autoPaused ? "toastPaused" : "toastStopped"), "info", 2500);
         return {};
       case "TOGGLE_AUTO":
         void this.toggleAuto();
@@ -214,6 +245,9 @@ export class TranslatorApp {
         return {
           active: this.renderer.size > 0,
           translated: this.renderer.appliedCount,
+          failed: this.renderer.failedCount,
+          pending: this.pending(),
+          autoPaused: this.autoPaused,
           busy: this.busy,
           captions: this.captions.active,
           auto: this.autoWanted(),
@@ -233,6 +267,8 @@ export class TranslatorApp {
     const settings = this.settings;
     if (!settings) return;
     if (this.renderer.size > 0) this.restoreOriginal({ silent: true });
+    this.autoPaused = false;
+    this.syncAuto();
     this.hover.clear();
     this.sample = "";
     this.waveOffset = 0;
@@ -301,6 +337,12 @@ export class TranslatorApp {
       return;
     }
 
+    // An append can lose a race with a closing worker port. Take ownership
+    // of every outstanding item before starting its replacement.
+    if (this.session?.active) {
+      this.session.cancel();
+      segments = this.renderer.unresolvedSegments();
+    }
     this.sessionMode = mode;
     const settings = this.settings!;
     if (this.sampleUrl !== location.href) { this.sampleUrl = location.href; this.sample = ""; }
@@ -313,7 +355,10 @@ export class TranslatorApp {
         this.busy = busy;
         this.bubble.setBusy(busy);
       },
-      onProgress: (p) => this.bubble.setProgress(p.completed + p.failed, p.total),
+      onProgress: p => {
+        const total = this.renderer.size + this.queued();
+        this.bubble.setProgress(Math.max(0, this.renderer.size - p.total) + p.completed + p.failed, total);
+      },
       onRetry: (msg) => {
         if (isUserInitiated(this.sessionMode)) showToast(msg, "warning", 4000);
       },
@@ -321,8 +366,8 @@ export class TranslatorApp {
         if (this.resubmitUnresolved()) return;
         if (this.continueSweep()) return; // more of the page still to translate
         if (isUserInitiated(this.sessionMode)) {
-          const tone = result.failed ? "warning" : "success";
-          showToast(this.text("toastComplete", [String(result.completed), String(result.total)]), tone, 3500);
+          const tone = this.renderer.failedCount ? "warning" : "success";
+          showToast(this.text("toastComplete", [String(this.renderer.appliedCount), String(this.renderer.size)]), tone, 3500);
         } else if (result.failed) {
           showToast(this.text("toastComplete", [String(result.completed), String(result.total)]), "warning", 3000);
         } else {
@@ -348,7 +393,6 @@ export class TranslatorApp {
         this.renderer.dropUnresolved();
         showToast(msg, "error", 6000);
       },
-      onSettings: (ps) => this.applyPublicSettings(ps),
     }, { targetLang: settings.targetLang, sample: settings.consistentTerms ? this.sample : "" });
 
     if (mode === "manual") {
@@ -357,6 +401,7 @@ export class TranslatorApp {
     try {
       this.session.start();
     } catch (error) {
+      this.session.cancel();
       this.remaining = [];
       this.busy = false;
       this.bubble.setBusy(false);
@@ -383,24 +428,25 @@ export class TranslatorApp {
     return true;
   }
 
-  private applyPublicSettings(ps: PublicSettings): void {
-    applyTheme(ps.translationColor);
-    setTranslateUiText(ps.translateUiText);
-    this.renderer.setTargetLang(ps.targetLang);
-    this.selection.setTargetLang(ps.targetLang);
-    this.renderer.setDisplayMode(ps.displayMode);
-    this.bubble.setDisplayMode(ps.displayMode);
+  private queued(): number {
+    return Math.max(0, this.remaining.length - this.waveOffset);
+  }
+
+  private pending(): number {
+    return this.renderer.size - this.renderer.appliedCount - this.renderer.failedCount + this.queued();
+  }
+
+  private pauseAuto(): void {
+    this.autoPaused = this.autoWanted();
+    this.syncAuto();
   }
 
   private restoreOriginal(options: { silent?: boolean } = {}): void {
+    this.pauseAuto();
     this.stopSession();
     this.hover.clear();
     this.renderer.restoreAll();
-    // The observer remembers every block it has already watched; without this,
-    // restored blocks are never observed again and auto-translate goes dead on
-    // this page until reload.
-    this.auto.reset();
-    if (!options.silent) showToast(this.text("toastRestored"), "success", 2500);
+    if (!options.silent) showToast(this.text(this.autoPaused ? "toastRestoredPaused" : "toastRestored"), "success", 3000);
   }
 
   private stopSession(): void {
@@ -422,6 +468,12 @@ export class TranslatorApp {
    * unable to turn auto off at all.
    */
   private async toggleAuto(): Promise<void> {
+    if (this.autoPaused) {
+      this.autoPaused = false;
+      this.syncAuto();
+      showToast(this.text("autoOnHost", [location.hostname]), "success", 2600);
+      return;
+    }
     const settings = await loadSettings().catch(() => this.settings);
     if (!settings) return;
     const host = location.hostname;

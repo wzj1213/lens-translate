@@ -10,6 +10,7 @@ export interface AutoTranslatorOptions {
 
 /** Hard ceiling on the debounce: a pass always runs within this window. */
 const MAX_WAIT_MS = 900;
+const WATCH = { childList: true, subtree: true, characterData: true };
 const RESCAN_DELAY_MS = 400;
 /** Past this many freshly-added subtrees a single full scan is the cheaper option. */
 const MAX_MUTATION_ROOTS = 40;
@@ -36,6 +37,7 @@ export class AutoTranslator {
   private io: IntersectionObserver | null = null;
   private mo: MutationObserver | null = null;
   private observed = new WeakSet<Element>();
+  private shadowRoots = new WeakSet<ShadowRoot>();
   private enabled = false;
   private passTimer: ReturnType<typeof setTimeout> | null = null;
   private rescanTimer: ReturnType<typeof setTimeout> | null = null;
@@ -54,7 +56,12 @@ export class AutoTranslator {
   }
 
   update(options: Partial<AutoTranslatorOptions>): void {
+    const margin = this.options.prefetchScreens;
     this.options = { ...this.options, ...options };
+    if (this.enabled && margin !== this.options.prefetchScreens) {
+      this.disable();
+      this.enable();
+    }
   }
 
   enable(): void {
@@ -64,9 +71,10 @@ export class AutoTranslator {
     this.io = new IntersectionObserver((entries) => this.onIntersect(entries), {
       rootMargin: `${Math.min(300, Math.round(window.innerHeight * 0.4))}px 0px ${prefetch}px 0px`,
     });
-    this.observeAll();
+    this.firstPassDone = false;
     this.mo = new MutationObserver((mutations) => this.onMutate(mutations));
-    this.mo.observe(document.body, { childList: true, subtree: true });
+    this.mo.observe(document, WATCH);
+    this.observeAll();
     this.schedulePass(Math.min(650, this.options.debounceMs + 200));
   }
 
@@ -77,6 +85,7 @@ export class AutoTranslator {
     this.io = null;
     this.mo = null;
     this.observed = new WeakSet<Element>();
+    this.shadowRoots = new WeakSet<ShadowRoot>();
     this.ready.clear();
     this.addedRoots.clear();
     this.fullRescan = false;
@@ -87,18 +96,11 @@ export class AutoTranslator {
     this.passDeadline = 0;
   }
 
-  /**
-   * Forget which blocks have already been watched. Required after "restore
-   * original", which strips the data-lens markers — without it every restored
-   * block stays in `observed` and auto-translate is dead until a reload.
-   */
-  reset(): void {
-    this.observed = new WeakSet<Element>();
-    this.ready.clear();
-    this.firstPassDone = false;
-    if (!this.enabled) return;
-    this.observeAll();
-    this.schedulePass(this.options.debounceMs);
+  /** A translated row has been reused by the page. */
+  refresh(block: HTMLElement): void {
+    if (!this.enabled || !block.isConnected) return;
+    this.unwatch(block);
+    this.queueScan(block);
   }
 
   /** Ask for another pass soon (e.g. after a session completes). */
@@ -119,35 +121,63 @@ export class AutoTranslator {
       if (this.observed.has(block) || block.dataset.lens) continue;
       this.observed.add(block);
       this.io.observe(block);
+      let root = block.getRootNode();
+      while (root instanceof ShadowRoot && !this.shadowRoots.has(root)) {
+        this.mo?.observe(root, WATCH);
+        this.shadowRoots.add(root);
+        root = root.host.getRootNode();
+      }
     }
+  }
+
+  private unwatch(block: HTMLElement): void {
+    this.io?.unobserve(block);
+    this.observed.delete(block);
+    this.ready.delete(block);
   }
 
   private onIntersect(entries: IntersectionObserverEntry[]): void {
     let added = false;
-    for (const entry of entries) {
-      if (!entry.isIntersecting) continue;
-      this.io?.unobserve(entry.target);
-      if (entry.target instanceof HTMLElement) {
-        this.ready.add(entry.target);
+    for (const { target, isIntersecting } of entries) {
+      if (!(target instanceof HTMLElement) || !this.observed.has(target)) continue;
+      // Keep watching while debouncing. A user may have scrolled past a long
+      // stretch of text before we ever submit a request.
+      if (!isIntersecting) this.ready.delete(target);
+      else {
+        this.ready.add(target);
         added = true;
       }
     }
     if (added) this.schedulePass(this.options.debounceMs);
   }
 
+  private queueScan(element: Element): void {
+    if (this.fullRescan) return;
+    if (this.addedRoots.size >= MAX_MUTATION_ROOTS) this.fullRescan = true;
+    else this.addedRoots.add(element);
+    this.scheduleRescan();
+  }
+
   private onMutate(mutations: MutationRecord[]): void {
-    let relevant = false;
-    for (const mutation of mutations) {
-      for (const node of mutation.addedNodes) {
-        if (node.nodeType !== Node.ELEMENT_NODE) continue;
-        const element = node as Element;
-        if (isOwnUi(element)) continue;
-        relevant = true;
-        if (this.addedRoots.size >= MAX_MUTATION_ROOTS) this.fullRescan = true;
-        else this.addedRoots.add(element);
+    for (const { target, type, addedNodes, removedNodes } of mutations) {
+      const parent = target instanceof Element ? target : target.parentElement;
+      if (parent?.closest("[data-lens-ui]")) continue;
+      if (type === "characterData") {
+        if (parent && !parent.closest("[data-lens]")) this.queueScan(parent);
+        continue;
+      }
+      for (const node of removedNodes) {
+        if (!(node instanceof HTMLElement) || node.isConnected || node.dataset.lensUi) continue;
+        if (this.observed.has(node)) this.unwatch(node);
+        for (const el of node.querySelectorAll("*")) {
+          if (el instanceof HTMLElement && this.observed.has(el)) this.unwatch(el);
+        }
+      }
+      for (const node of addedNodes) {
+        if (node instanceof Text && parent && node.data.trim()) this.queueScan(parent);
+        if (node instanceof Element && !node.hasAttribute("data-lens-ui")) this.queueScan(node);
       }
     }
-    if (relevant) this.scheduleRescan();
   }
 
   private scheduleRescan(): void {
@@ -203,7 +233,6 @@ export class AutoTranslator {
       // Fallback for the very first pass (and for layouts where the
       // IntersectionObserver reports nothing): one viewport-first full scan.
       units = collectPrioritized({
-        limit,
         viewportOnly: true,
         marginTop: Math.min(300, Math.round(window.innerHeight * 0.4)),
         marginBottom: Math.max(220, Math.round(window.innerHeight * this.options.prefetchScreens)),
@@ -218,6 +247,7 @@ export class AutoTranslator {
       this.schedulePass(150);
       units = units.slice(0, limit);
     }
+    for (const { block } of units) this.unwatch(block);
     this.options.onPass(units);
   }
 
@@ -226,7 +256,8 @@ export class AutoTranslator {
     const roots = [...this.ready].filter((block) => block.isConnected && !block.dataset.lens);
     this.ready.clear();
     if (!roots.length) return [];
-    const units = collectUnitsIn(roots);
+    const requested = new Set(roots);
+    const units = collectUnitsIn(roots).filter(unit => requested.has(unit.block));
     // Viewport-first: closest to the top of the screen gets translated first.
     return units
       .map((unit) => ({ unit, top: distanceFromViewport(unit.block) }))
@@ -243,8 +274,4 @@ function distanceFromViewport(block: HTMLElement): number {
   } catch {
     return Number.MAX_SAFE_INTEGER;
   }
-}
-
-function isOwnUi(element: Element): boolean {
-  return element instanceof HTMLElement && Boolean(element.dataset.lens || element.dataset.lensUi);
 }

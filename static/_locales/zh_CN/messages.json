@@ -699,5 +699,11 @@
   },
   "nativePackFailed": {
     "message": "Chrome 未能加载这个语言包。请检查网络后重试，或在设置中切换到配置的模型。"
+  },
+  "toastPaused": {
+    "message": "已停止翻译，本页自动翻译已暂停。"
+  },
+  "toastRestoredPaused": {
+    "message": "已恢复原文。再次翻译本页可恢复自动翻译。"
   }
 }
