@@ -714,5 +714,8 @@
   },
   "errRefused": {
     "message": "The provider declined to translate this passage."
+  },
+  "errMissingItems": {
+    "message": "The model skipped this passage. Retry the missing translations from the popup."
   }
 }

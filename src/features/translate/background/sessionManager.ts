@@ -42,6 +42,7 @@ export class TranslationSession {
   private total = 0;
   private completed = 0;
   private failed = 0;
+  private readonly timers = new Set<ReturnType<typeof setTimeout>>();
   private readonly controllers = new Set<AbortController>();
   /** cacheKey -> item currently queued or in flight, so later waves can share it. */
   private readonly inflight = new Map<string, PendingItem>();
@@ -122,12 +123,9 @@ export class TranslationSession {
    * requests instead of waiting for the previous batch to finish end-to-end.
    */
   append(rawSegments: Segment[]): void {
-    if (this.cancelled) return;
+    if (this.cancelled || this.finished) return;
     const segments = sanitizeSegments(rawSegments);
     if (!segments.length) return;
-    // A COMPLETE may already be in flight toward the page when this arrives;
-    // reviving beats dropping the work (the page also re-submits as a backstop).
-    this.finished = false;
     if (!this.settings) {
       // start() hasn't resolved its settings load yet — hand these to it (it
       // counts them into `total` itself, so don't double-count here).
@@ -145,7 +143,9 @@ export class TranslationSession {
       .then(() => {
         if (!this.cancelled) this.schedulePump();
       })
-      .catch(() => undefined);
+      .catch(error => {
+        if (!this.cancelled) this.fatal(sanitizeSecrets(toUserMessage(error), this.settings?.apiKey));
+      });
     return this.ingestChain;
   }
 
@@ -154,6 +154,10 @@ export class TranslationSession {
     this.cancelled = true;
     for (const controller of this.controllers) controller.abort();
     this.controllers.clear();
+    for (const timer of this.timers) clearTimeout(timer);
+    this.timers.clear();
+    this.inflight.clear();
+    this.buffered = [];
     this.queue = [];
     if (!this.finished) {
       this.finished = true;
@@ -306,9 +310,20 @@ export class TranslationSession {
       if (this.cancelled) return;
       deliver(results);
 
-      const failedIds = job.items.filter((item) => !done.has(item.id)).flatMap((item) => item.fanoutIds);
-      this.postFailed(failedIds, t("toastFailed"));
-      this.recordSuccess();
+      const missing = job.items.filter(item => !done.has(item.id));
+      if (!missing.length) {
+        this.recordSuccess();
+      } else if (job.attempt === 0) {
+        // The provider returned valid JSON but omitted one or more rows.
+        // Give just those rows one more chance, in smaller groups.
+        requeued = true;
+        const size = Math.max(1, Math.ceil(missing.length / 2));
+        for (let i = 0; i < missing.length; i += size) {
+          this.queue.push({ id: createId("job"), items: missing.slice(i, i + size), attempt: 1 });
+        }
+      } else {
+        this.postFailed(missing.flatMap(item => item.fanoutIds), t("errMissingItems"));
+      }
     } catch (error) {
       if (this.cancelled || controller.signal.aborted) return;
       this.recordFailure();
@@ -323,15 +338,17 @@ export class TranslationSession {
         return;
       }
 
-      if (job.attempt < MAX_ATTEMPTS - 1 && isRetryable(error as ApiErrorLike)) {
+      if (job.attempt < MAX_ATTEMPTS - 1 && (isRetryable(error as ApiErrorLike) || (done.size && !job.attempt))) {
         const delay = getRetryDelayMs(error as ApiErrorLike, job.attempt);
         requeued = true; // keep the inflight entries so a retry is not duplicated
         this.post({ type: "RETRYING", message: safeMessage });
-        setTimeout(() => {
-          if (this.cancelled) return;
+        const timer = setTimeout(() => {
+          this.timers.delete(timer);
+          if (this.cancelled || this.finished) return;
           this.queue.unshift({ id: job.id, items: remaining, attempt: job.attempt + 1 });
           this.schedulePump();
         }, delay);
+        this.timers.add(timer);
         return;
       }
       this.postFailed(remaining.flatMap((item) => item.fanoutIds), safeMessage);
@@ -420,6 +437,7 @@ export class TranslationSession {
     if (this.finished) return;
     this.finished = true;
     this.post({ type: "FATAL_ERROR", message });
+    this.cancel(message);
   }
 }
 

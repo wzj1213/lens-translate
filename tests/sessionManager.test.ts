@@ -1,0 +1,76 @@
+import { afterEach, expect, it, vi } from "vitest";
+import { TranslationSession } from "@features/translate/background/sessionManager";
+import { PersistentCache } from "@features/translate/background/persistentCache";
+import type { PortOutbound, Segment } from "@shared/types";
+
+afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
+
+const items = [
+  { id: "a", text: "First example." }, { id: "b", text: "Second example." },
+  { id: "c", text: "Third example." }, { id: "d", text: "Second example." },
+];
+
+function setup(answer: (rows: Segment[], index: number) => Response) {
+  const calls: Segment[][] = [];
+  const messages: PortOutbound[] = [];
+  const settings = { endpoint: "https://model.test", cacheEnabled: false, maxConcurrency: 1 };
+  vi.stubGlobal("chrome", { storage: { local: { get: async () => ({ lensSettings: settings }) } } });
+  vi.stubGlobal("fetch", async (_url: string, init: RequestInit) => {
+    const { items } = JSON.parse(JSON.parse(String(init.body)).messages.at(-1).content);
+    calls.push(items);
+    return answer(items, calls.length);
+  });
+  const port = { postMessage(m: PortOutbound) { messages.push(m); } } as chrome.runtime.Port;
+  const session = new TranslationSession(port, new PersistentCache({ maxEntries: 100 }));
+  return { calls, messages, session, settings };
+}
+
+function reply(rows: Segment[]) {
+  const content = JSON.stringify({ items: rows.map(r => ({ id: r.id, translated: "OK " + r.text })) });
+  return Response.json({ choices: [{ message: { content } }] });
+}
+
+it("repairs just the omitted items and fans out duplicates exactly once", async () => {
+  const { calls, messages, session } = setup((rows, i) => reply(i === 1 ? rows.slice(0, 1) : rows));
+  await session.start(items);
+  await vi.waitFor(() => expect(messages.at(-1)).toEqual({ type: "SESSION_COMPLETE", total: 4, completed: 4, failed: 0 }));
+  const requests = calls.map(rows => rows.map(r => r.text));
+  expect(requests).toEqual([["First example.", "Second example.", "Third example."], ["Second example."], ["Third example."]]);
+  const results = messages.flatMap(m => m.type === "TRANSLATION_RESULT" ? m.items.map(r => r.id) : []);
+  expect(results.sort()).toEqual(["a", "b", "c", "d"]);
+  session.append(items);
+  expect(calls.length).toBe(3);
+});
+
+it("does not loop on missing rows or count errors twice", async () => {
+  const { calls, messages, session } = setup((rows, i) => reply(i === 1 ? rows.slice(0, 1) : []));
+  await session.start(items);
+  await vi.waitFor(() => expect(messages.at(-1)).toEqual({ type: "SESSION_COMPLETE", total: 4, completed: 1, failed: 3 }));
+  expect(calls).toHaveLength(3);
+  const ids = messages.flatMap(m => m.type === "TRANSLATION_ERROR" ? m.ids : []);
+  expect(ids.sort()).toEqual(["b", "c", "d"]);
+});
+
+it("cancels a backoff without leaving a timer or restarting a request", async () => {
+  vi.useFakeTimers();
+  const { session, messages, calls } = setup(() => new Response("throttled", { status: 429 }));
+  await session.start(items);
+  await vi.advanceTimersByTimeAsync(20);
+  expect(messages.some(m => m.type === "RETRYING")).toBe(true);
+  session.cancel("stop");
+  expect(vi.getTimerCount()).toBe(0);
+  await vi.advanceTimersByTimeAsync(5000);
+  expect(calls).toHaveLength(1);
+  expect(messages.at(-1)?.type).toBe("SESSION_CANCELLED");
+});
+
+it("fails explicitly when preparing a job throws", async () => {
+  const { session, messages, calls, settings } = setup(reply);
+  settings.cacheEnabled = true;
+  vi.spyOn(PersistentCache.prototype, "getMany").mockRejectedValueOnce(new Error("storage unavailable"));
+  try {
+    await session.start(items);
+    expect(calls).toHaveLength(0);
+    expect(messages.at(-1)?.type).toBe("FATAL_ERROR");
+  } finally { vi.restoreAllMocks(); }
+});

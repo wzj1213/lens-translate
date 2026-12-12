@@ -16,7 +16,7 @@ export function isRetryable(error: ApiErrorLike | null | undefined): boolean {
 }
 
 /**
- * Backoff with jitter. Honors a numeric `Retry-After` (seconds) when present.
+ * Backoff with jitter. Accept seconds or HTTP dates. Avoid a timer overflow for outlandish values.
  * `rand` is injectable for deterministic tests.
  */
 export function getRetryDelayMs(
@@ -24,10 +24,12 @@ export function getRetryDelayMs(
   attempt: number,
   rand: () => number = Math.random,
 ): number {
-  const retryAfter = error?.retryAfter;
-  if (retryAfter != null) {
-    const seconds = Number(retryAfter);
-    if (Number.isFinite(seconds) && seconds >= 0) return Math.max(500, seconds * 1000);
+  const retryAfter = error?.retryAfter?.trim();
+  if (retryAfter) {
+    const delay = /^\d+(?:\.\d+)?$/.test(retryAfter)
+      ? Number(retryAfter) * 1000
+      : /[a-z]/i.test(retryAfter) ? Date.parse(retryAfter) - Date.now() : NaN;
+    if (Number.isFinite(delay) && delay >= 0) return Math.min(120_000, Math.max(500, delay));
   }
   const base = 800 * 2 ** attempt;
   return base + Math.floor(rand() * 300);

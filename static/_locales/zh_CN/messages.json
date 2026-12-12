@@ -714,5 +714,8 @@
   },
   "errRefused": {
     "message": "服务商未能翻译这段内容。"
+  },
+  "errMissingItems": {
+    "message": "模型漏译了这一段，可在扩展弹窗里重试失败段落。"
   }
 }

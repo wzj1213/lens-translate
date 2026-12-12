@@ -31,3 +31,11 @@ describe("getRetryDelayMs", () => {
     expect(getRetryDelayMs({}, 2, () => 0.999)).toBe(3200 + 299);
   });
 });
+
+it("handles HTTP dates, malformed values and unreasonable retry delays", () => {
+  const date = new Date(Date.now() + 6000).toUTCString();
+  expect(getRetryDelayMs({ retryAfter: date }, 0)).toBeGreaterThan(4800);
+  expect(getRetryDelayMs({ retryAfter: "9999999999" }, 0)).toBe(120000);
+  expect(getRetryDelayMs({ retryAfter: " " }, 0, () => 0)).toBe(800);
+  expect(getRetryDelayMs({ retryAfter: "-1" }, 0, () => 0)).toBe(800);
+});
