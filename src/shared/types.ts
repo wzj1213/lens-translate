@@ -83,6 +83,17 @@ export interface PublicSettings {
   autoTranslateDebounceMs: number;
 }
 
+export type PageAction = "read" | "toggle-auto" | "toggle-display" | "hide-bubble";
+export interface PageSettings extends PublicSettings {
+  engine: Settings["engine"];
+  serviceId: string;
+  hoverKey: Settings["hoverKey"];
+  writingLang: string;
+  consistentTerms: boolean;
+  auto: boolean;
+  selectionMode: SelectionToolbarMode;
+}
+
 export interface ProviderPreset {
   id: ProviderId;
   name: string;
@@ -143,6 +154,7 @@ export type ContentCommand =
   | "TRANSLATE_INPUT"
   | "UNDO_INPUT"
   | "TOGGLE_CAPTIONS"
+  | "REFRESH_SETTINGS"
   | "GET_STATUS";
 
 /** Live page state the popup renders (returned by GET_STATUS). */
@@ -167,7 +179,8 @@ export interface CacheStatsResponse {
 /** One-shot messages sent to the service worker via chrome.runtime.sendMessage. */
 export type RuntimeRequest =
   | { type: "TEST_CONNECTION"; settings: Partial<Settings> }
-  | { type: "BROADCAST_COMMAND"; command: ContentCommand }
+  | { type: "PAGE_SETTINGS"; action: PageAction }
+  | { type: "BUBBLE_POSITION"; position?: { x: number; y: number } }
   | { type: "GET_CACHE_STATS" }
   | { type: "CLEAR_CACHE" };
 

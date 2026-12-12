@@ -1,6 +1,6 @@
 import { t } from "@shared/i18n";
 import { translateText } from "@shared/translateText";
-import { loadSettings } from "@shared/settings";
+import { getPageSettings } from "@shared/pageClient";
 import { formatContentError } from "@content/env";
 import { showToast } from "@content/toast";
 
@@ -39,7 +39,7 @@ export async function translateFocusedInput(): Promise<void> {
   pending.set(target, controller);
   showToast(t("translating"), "info", 4000);
   try {
-    const settings = await loadSettings();
+    const settings = await getPageSettings();
     const translated = await translateText(text, { settings, targetLang: prefix?.[1] || settings.writingLang,
       sourceHint: "", signal: controller.signal });
     if (controller.signal.aborted) return;

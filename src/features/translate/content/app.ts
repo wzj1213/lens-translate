@@ -1,10 +1,7 @@
 import { SelectionBar, SELECTION_BAR_CSS } from "@content/selection-bar";
-import { selectionModeFor } from "@shared/selectionRules";
-import { SETTINGS_KEY } from "@shared/constants";
+import { getPageSettings } from "@shared/pageClient";
 import { shouldSkipTranslation } from "@shared/langDetect";
-import { loadSettings, normalizeSettings, saveSettings } from "@shared/settings";
-import { isAutoOnFor, setAutoForHost } from "@shared/siteRules";
-import type { ContentCommand, PageStatus, Segment, Settings } from "@shared/types";
+import type { ContentCommand, PageSettings, PageStatus, Segment } from "@shared/types";
 import { createId } from "@shared/util";
 import { collectPrioritized } from "@features/translate/content/collect";
 import { ensureExtensionContext, formatContentError, isTopFrame } from "@content/env";
@@ -34,7 +31,7 @@ type SubmitMode = "manual" | "sweep" | "auto";
 const isUserInitiated = (mode: SubmitMode): boolean => mode !== "auto";
 
 export class TranslatorApp {
-  private settings: Settings | null = null;
+  private settings: PageSettings | null = null;
   private readonly renderer = new Renderer(block => this.auto.refresh(block));
   private readonly captions = new CaptionTranslator();
   private readonly hover = new HoverTranslator();
@@ -46,7 +43,7 @@ export class TranslatorApp {
     onTranslate: () => this.togglePage(),
     onToggleAuto: () => void this.toggleAuto(),
     onToggleDisplayMode: () => void this.toggleDisplayMode(),
-    onDisable: () => void this.setBubbleEnabled(false),
+    onDisable: () => void this.changePreference("hide-bubble"),
   });
   private readonly auto = new AutoTranslator({
     batchSize: 80,
@@ -73,16 +70,11 @@ export class TranslatorApp {
     this.hover.init();
     document.addEventListener("keydown", inputUndoKey, true);
     this.bar.init();
-    chrome.storage.onChanged.addListener(this.onSettingsChanged);
     window.addEventListener("pagehide", this.onPageHide, true);
     window.addEventListener("pageshow", this.onPageShow, true);
     document.addEventListener("visibilitychange", this.onVisibilityChange);
     return this.loadAndApply();
   }
-
-  private readonly onSettingsChanged = (changes: Record<string, chrome.storage.StorageChange>, area: string): void => {
-    if (area === "local" && changes[SETTINGS_KEY]) void this.loadAndApply();
-  };
 
   // On a bfcache freeze (event.persisted) the JS context survives, so we only stop
   // in-flight network work and keep all listeners/observers alive for restore.
@@ -100,7 +92,6 @@ export class TranslatorApp {
     this.hover.destroy();
     document.removeEventListener("keydown", inputUndoKey, true);
     this.bubble.unmount();
-    chrome.storage.onChanged.removeListener(this.onSettingsChanged);
     window.removeEventListener("pagehide", this.onPageHide, true);
     window.removeEventListener("pageshow", this.onPageShow, true);
     document.removeEventListener("visibilitychange", this.onVisibilityChange);
@@ -123,14 +114,14 @@ export class TranslatorApp {
 
   private loadAndApply(): Promise<void> {
     const revision = ++this.settingsRevision;
-    return loadSettings()
+    return getPageSettings()
       .then(settings => { if (revision === this.settingsRevision) this.applySettings(settings); })
       .catch(() => undefined);
   }
 
-  private applySettings(settings: Settings): void {
+  private applySettings(settings: PageSettings): void {
     const prev = this.settings;
-    const auto = isAutoOnFor(settings, location.hostname);
+    const auto = settings.auto;
     if (auto !== this.autoWanted()) {
       this.autoPaused = false;
       if (!auto && this.sessionMode === "auto") this.stopSession();
@@ -138,8 +129,7 @@ export class TranslatorApp {
     // Keep a page in one language, from one service and one privacy policy.
     // Cosmetic changes, including display mode, reuse existing translations.
     if (prev && (prev.engine !== settings.engine || prev.targetLang !== settings.targetLang ||
-        prev.endpoint !== settings.endpoint || prev.model !== settings.model || prev.protocol !== settings.protocol ||
-        prev.glossary !== settings.glossary || prev.maskSensitive !== settings.maskSensitive ||
+        prev.serviceId !== settings.serviceId || prev.model !== settings.model ||
         prev.consistentTerms !== settings.consistentTerms || prev.sourceSkip !== settings.sourceSkip ||
         prev.translateUiText !== settings.translateUiText)) {
       this.auto.disable();
@@ -153,7 +143,7 @@ export class TranslatorApp {
     }
     this.settings = settings;
     this.hover.key = settings.hoverKey;
-    this.bar.setMode(selectionModeFor(settings, location.href));
+    this.bar.setMode(settings.selectionMode);
     applyTheme(settings.translationColor);
     setTranslateUiText(settings.translateUiText);
     this.renderer.setTargetLang(settings.targetLang);
@@ -174,7 +164,7 @@ export class TranslatorApp {
 
   /** Auto-translate setting for THIS host (per-site rule beats the global default). */
   private autoWanted(): boolean {
-    return this.settings ? isAutoOnFor(this.settings, location.hostname) : false;
+    return this.settings?.auto ?? false;
   }
 
   private syncAuto(): void {
@@ -192,9 +182,12 @@ export class TranslatorApp {
 
   async handleCommand(command: ContentCommand): Promise<Partial<PageStatus>> {
     switch (command) {
+      case "REFRESH_SETTINGS":
+        await this.loadAndApply();
+        return {};
       case "SHOW_SELECTION_TOOLBAR": {
         // A popup can save a site rule immediately before opening the toolbar.
-        const mode = selectionModeFor(await loadSettings(), location.href);
+        const mode = (await getPageSettings()).selectionMode;
         this.bar.setMode(mode);
         if (mode === "off") throw new Error(this.text("selectionToolbarDisabled"));
         if (!this.bar.openManually()) throw new Error(this.text("toastNoText"));
@@ -474,34 +467,25 @@ export class TranslatorApp {
       showToast(this.text("autoOnHost", [location.hostname]), "success", 2600);
       return;
     }
-    const settings = await loadSettings().catch(() => this.settings);
-    if (!settings) return;
-    const host = location.hostname;
-    const next = !isAutoOnFor(settings, host);
-    const updated = normalizeSettings({ ...settings, siteRules: setAutoForHost(settings, host, next) });
-    await saveSettings(updated).catch(() => undefined);
-    this.applySettings(updated);
-    showToast(
-      this.text(next ? "autoOnHost" : "autoOffHost", [host]),
-      next ? "success" : "info",
-      2600,
-    );
+    await this.changePreference("toggle-auto");
   }
 
   private async toggleDisplayMode(): Promise<void> {
-    const settings = await loadSettings().catch(() => this.settings);
-    if (!settings) return;
-    const next = settings.displayMode === "bilingual" ? "replace" : "bilingual";
-    const updated = normalizeSettings({ ...settings, displayMode: next });
-    await saveSettings(updated).catch(() => undefined);
-    this.applySettings(updated);
-    showToast(this.text(next === "bilingual" ? "displayBilingual" : "displayReplace"), "success", 2000);
+    await this.changePreference("toggle-display");
   }
 
-  private async setBubbleEnabled(enabled: boolean): Promise<void> {
-    const settings = await loadSettings().catch(() => this.settings);
-    if (!settings) return;
-    await saveSettings(normalizeSettings({ ...settings, floatingBubbleEnabled: enabled })).catch(() => undefined);
+  private async changePreference(action: "toggle-auto" | "toggle-display" | "hide-bubble"): Promise<void> {
+    try {
+      const settings = await getPageSettings(action);
+      this.settingsRevision++;
+      this.applySettings(settings);
+      if (action === "toggle-auto") {
+        showToast(this.text(settings.auto ? "autoOnHost" : "autoOffHost", [location.hostname]),
+          settings.auto ? "success" : "info", 2600);
+      } else if (action === "toggle-display") {
+        showToast(this.text(settings.displayMode === "bilingual" ? "displayBilingual" : "displayReplace"), "success", 2000);
+      }
+    } catch (error) { showToast(formatContentError(error), "error", 4000); }
   }
 
   private text(key: string, subs?: string[]): string {

@@ -1,3 +1,4 @@
+import { sendToRuntime } from "@shared/messaging";
 import { t } from "@shared/i18n";
 import type { DisplayMode } from "@shared/types";
 import { injectStyles } from "@content/styles";
@@ -10,7 +11,6 @@ export interface BubbleHandlers {
   onDisable(): void;
 }
 
-const POSITION_KEY = "lensBubblePos";
 /** Pointer travel (px) past which a press becomes a drag instead of a click. */
 const DRAG_THRESHOLD = 5;
 const EDGE_MARGIN = 8;
@@ -260,25 +260,14 @@ export class FloatingBubble {
   }
 
   private restorePosition(): void {
-    try {
-      void chrome.storage.local.get(POSITION_KEY).then((stored) => {
-        const pos = stored?.[POSITION_KEY] as Point | undefined;
-        if (pos && Number.isFinite(pos.x) && Number.isFinite(pos.y) && this.wrap) {
-          this.setPosition(pos.x, pos.y);
-        }
-      });
-    } catch {
-      /* extension context torn down */
-    }
+    void sendToRuntime<Point | null>({ type: "BUBBLE_POSITION" }).then(pos => {
+      if (pos && this.wrap && !this.pos) this.setPosition(pos.x, pos.y);
+    }).catch(() => {});
   }
 
   private persistPosition(): void {
     if (!this.pos) return;
-    try {
-      void chrome.storage.local.set({ [POSITION_KEY]: this.pos });
-    } catch {
-      /* extension context torn down */
-    }
+    void sendToRuntime({ type: "BUBBLE_POSITION", position: this.pos }).catch(() => {});
   }
 
   private readonly onResize = (): void => {

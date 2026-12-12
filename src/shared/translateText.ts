@@ -1,7 +1,7 @@
 import { t } from "./i18n";
 import { SELECTION_PORT_NAME } from "./messaging";
 import { nativeTranslate } from "./nativeTranslator";
-import { loadSettings } from "./settings";
+import { getPageSettings } from "./pageClient";
 import type { SelectionOutbound, Settings } from "./types";
 
 export interface TextRequest {
@@ -14,7 +14,7 @@ export interface TextRequest {
 }
 
 export async function translateText(text: string, options: TextRequest = {}): Promise<string> {
-  const settings = options.settings ?? await loadSettings();
+  const settings = options.settings ?? await getPageSettings();
   const { signal, sentence } = options;
   signal?.throwIfAborted();
   const target = options.targetLang || settings.targetLang;

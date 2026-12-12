@@ -1,3 +1,5 @@
+import { bubblePosition, pageAction } from "./pageSettings";
+import { SETTINGS_KEY } from "@shared/constants";
 import { containsContact } from "@shared/privacy";
 import { translatePassage } from "@shared/passage";
 import { openImage } from "./imageMenu";
@@ -32,6 +34,18 @@ const COMMAND_MAP: Record<string, ContentCommand> = {
   "restore-original": "RESTORE_ORIGINAL",
   "show-selection-toolbar": "SHOW_SELECTION_TOOLBAR",
 };
+
+// Content scripts receive only the settings for their own page via messages.
+void chrome.storage.local.setAccessLevel({ accessLevel: "TRUSTED_CONTEXTS" });
+chrome.storage.onChanged.addListener((changes, area) => {
+  if (area !== "local" || !changes[SETTINGS_KEY]) return;
+  const settings = normalizeSettings(changes[SETTINGS_KEY].newValue);
+  cache.setMaxEntries(settings.cacheMaxEntries);
+  cache.scheduleSweep(settings.cacheTtlDays * DAY_MS);
+  void chrome.tabs.query({ url: ["http://*/*", "https://*/*"] }).then(tabs => {
+    for (const tab of tabs) if (tab.id != null && !tab.discarded) void dispatchToTab(tab.id, "REFRESH_SETTINGS");
+  });
+});
 
 // --- Context menus ---
 
@@ -94,20 +108,21 @@ async function dispatchToTab(tabId: number, command: ContentCommand): Promise<vo
 // --- One-shot messages (options / popup / content bubble) ---
 
 chrome.runtime.onMessage.addListener((message: RuntimeRequest, sender, sendResponse) => {
+  if (message?.type === "PAGE_SETTINGS") {
+    pageAction(message.action, sender.url ?? sender.tab?.url ?? "")
+      .then(settings => sendResponse({ ok: true, settings }))
+      .catch(() => sendResponse({ ok: false }));
+    return true;
+  }
+  if (message?.type === "BUBBLE_POSITION") {
+    bubblePosition(message.position).then(sendResponse).catch(() => sendResponse(null));
+    return true;
+  }
+  // Cache controls and connection tests belong to extension pages only.
+  if (!sender.url?.startsWith(chrome.runtime.getURL(""))) return false;
   if (message?.type === "TEST_CONNECTION") {
     testConnection(message.settings)
       .then((result) => sendResponse({ ok: true, result }))
-      .catch((error) => sendResponse({ ok: false, error: toUserMessage(error) }));
-    return true;
-  }
-  if (message?.type === "BROADCAST_COMMAND") {
-    const tabId = sender.tab?.id;
-    if (!tabId) {
-      sendResponse({ ok: false, error: "No tab." });
-      return false;
-    }
-    dispatchToTab(tabId, message.command)
-      .then(() => sendResponse({ ok: true }))
       .catch((error) => sendResponse({ ok: false, error: toUserMessage(error) }));
     return true;
   }

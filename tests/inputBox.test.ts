@@ -3,7 +3,7 @@ import { translateFocusedInput, undoInput } from "@features/translate/content/in
 import { translateText } from "@shared/translateText";
 import { DEFAULT_SETTINGS } from "@shared/constants";
 
-vi.mock("@shared/settings", () => ({ loadSettings: async () => ({ ...DEFAULT_SETTINGS, writingLang: "French" }) }));
+vi.mock("@shared/pageClient", () => ({ getPageSettings: async () => ({ ...DEFAULT_SETTINGS, writingLang: "French" }) }));
 vi.mock("@shared/translateText", () => ({ translateText: vi.fn() }));
 afterEach(() => { vi.clearAllMocks(); document.body.replaceChildren(); });
 
